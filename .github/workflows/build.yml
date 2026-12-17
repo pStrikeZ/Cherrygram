@@ -111,13 +111,22 @@ jobs:
           ./gradlew "${TASK}" -Parm64Only="${ARM64_ONLY}" --no-daemon --stacktrace
 
       - name: List output APKs
+        id: meta
         run: |
           find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk" -ls
+          CHERRY_VER="$(grep -E '^APP_VERSION_NAME_CHERRY=' gradle.properties | cut -d'=' -f2 | tr -d '\r')"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          BUILD_TYPE="${{ inputs.build_type || 'standalone' }}"
+          if [ "${BUILD_TYPE}" = "debug" ]; then
+            echo "artifact_name=Cherrygram-${CHERRY_VER}-debug-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "artifact_name=Cherrygram-${CHERRY_VER}-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: Cherrygram-Standalone-${{ inputs.build_type || 'standalone' }}-${{ github.sha }}
+          name: ${{ steps.meta.outputs.artifact_name }}
           path: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
           retention-days: 14
 
