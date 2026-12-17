@@ -39,13 +39,13 @@ jobs:
           df -h
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
           fetch-depth: 1
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -60,10 +60,10 @@ jobs:
             "cmake;3.22.1"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
 
       - name: Cache native CMake build (.cxx)
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             TMessagesProj/.cxx
@@ -115,7 +115,7 @@ jobs:
           find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk" -ls
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Cherrygram-Standalone-${{ inputs.build_type || 'standalone' }}-${{ github.sha }}
           path: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
