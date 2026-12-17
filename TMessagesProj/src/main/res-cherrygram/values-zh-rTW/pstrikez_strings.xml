@@ -2,66 +2,76 @@
 <resources>
     <!-- pStrikeZ Mod Main Entry -->
     <string name="PSZ_ModTitle">pStrikeZ Mod</string>
-    <string name="PSZ_ModDesc">正規過濾器、留言區小號代發、FixupX 即時預覽</string>
+    <string name="PSZ_ModDesc">正則過濾器、帳號中繼、FixupX 即時預覽</string>
     <string name="PSZ_ModSectionHeader">pStrikeZ Mod</string>
 
     <!-- Module 1: Regex Filters -->
-    <string name="PSZ_RegexFilters">正規過濾器</string>
-    <string name="PSZ_RegexFiltersDesc">隱藏符合正規表示式的訊息</string>
-    <string name="PSZ_RegexFiltersChatTitle">目前對話正規過濾器</string>
-    <string name="PSZ_RegexFiltersEnable">啟用正規過濾器</string>
-    <string name="PSZ_RegexFiltersSkipCanDelete">有刪除訊息權限時忽略全域正規</string>
-    <string name="PSZ_RegexFiltersSkipCanDeleteDesc">在擁有刪除訊息權限的群組/頻道中跳過全域規則。單一對話專屬規則與隱藏封鎖使用者訊息不受影響。</string>
+    <string name="PSZ_RegexFilters">正則過濾器</string>
+    <string name="PSZ_RegexFiltersDesc">隱藏符合正則表達式規則的訊息</string>
+    <string name="PSZ_RegexFiltersChatTitle">目前對話正則過濾</string>
+    <string name="PSZ_RegexFiltersEnable">啟用正則過濾器</string>
+    <string name="PSZ_RegexFiltersSkipCanDelete">有刪文權限時略過全域規則</string>
+    <string name="PSZ_RegexFiltersSkipCanDeleteDesc">在擁有刪除訊息權限的群組或頻道中略過全域規則；本對話規則與已封鎖使用者隱藏依然生效。</string>
     <string name="PSZ_RegexFiltersHideBlocked">隱藏已封鎖使用者的訊息</string>
     <string name="PSZ_RegexFiltersGlobalRules">全域規則</string>
-    <string name="PSZ_RegexFiltersChatRules">目前對話專屬規則</string>
+    <string name="PSZ_RegexFiltersChatRules">本對話專屬規則</string>
     <string name="PSZ_RegexFiltersAddRule">新增規則</string>
     <string name="PSZ_RegexFiltersEditRule">編輯規則</string>
     <string name="PSZ_RegexFiltersDeleteRule">刪除規則</string>
-    <string name="PSZ_RegexFiltersPatternHint">正規表示式</string>
+    <string name="PSZ_RegexFiltersPatternHint">正則表達式</string>
     <string name="PSZ_RegexFiltersCaseInsensitive">忽略大小寫</string>
-    <string name="PSZ_RegexFiltersReversed">反轉比對（不符合時隱藏）</string>
-    <string name="PSZ_RegexFiltersRuleEnabled">啟用</string>
-    <string name="PSZ_RegexFiltersInvalidRegex">無效的正規表示式</string>
-    <string name="PSZ_RegexFiltersEmpty">尚無正規規則</string>
+    <string name="PSZ_RegexFiltersReversed">反向比對（不符合時隱藏）</string>
+    <string name="PSZ_RegexFiltersRuleEnabled">已啟用</string>
+    <string name="PSZ_RegexFiltersInvalidRegex">無效的正則表達式</string>
+    <string name="PSZ_RegexFiltersEmpty">尚無正則規則</string>
     <string name="PSZ_RegexFiltersFlagsCase">忽略大小寫</string>
-    <string name="PSZ_RegexFiltersFlagsReversed">反轉</string>
+    <string name="PSZ_RegexFiltersFlagsReversed">反向</string>
     <string name="PSZ_RegexFiltersFlagsDisabled">已停用</string>
     <string name="PSZ_RegexFiltersHiddenPreview">已隱藏的訊息</string>
 
-    <!-- Module 2: Comment Relay -->
-    <string name="PSZ_CommentRelay">留言區小號代發</string>
-    <string name="PSZ_CommentRelayDesc">在頻道留言區自動使用代發小號發言</string>
-    <string name="PSZ_CommentRelayAccounts">帳號設定</string>
-    <string name="PSZ_CommentRelayMainAccount">主帳號</string>
-    <string name="PSZ_CommentRelayAltAccount">代發小號</string>
-    <string name="PSZ_CommentRelayNotSet">未選擇</string>
-    <string name="PSZ_CommentRelaySameAccountError">主帳號與代發小號不能相同</string>
-    <string name="PSZ_CommentRelayOptions">選項</string>
-    <string name="PSZ_CommentRelayEnable">啟用留言區小號代發</string>
-    <string name="PSZ_CommentRelayAutoComments">自動涵蓋公開留言區</string>
-    <string name="PSZ_CommentRelayOnlyJoinToSend">僅需入群發言時啟用</string>
-    <string name="PSZ_CommentRelaySkipAdminGroups">跳過自己管理的群組</string>
-    <string name="PSZ_CommentRelayOnlyRightInComments">僅在留言區靠右對齊</string>
-    <string name="PSZ_CommentRelayShowAltName">氣泡頂部顯示小號名稱</string>
+    <!-- Module 2: Account Relay -->
+    <string name="PSZ_AccountRelayTitle">帳號中繼</string>
+    <string name="PSZ_AccountRelaySubtitle">在群組與署名頻道中透過其他已登入帳號代發訊息</string>
+    <string name="PSZ_CommentRelayAccounts">帳號管理</string>
     <string name="PSZ_CommentRelayStatusLogs">狀態與日誌</string>
-    <string name="PSZ_CommentRelayViewLogs">檢視最近日誌</string>
-    <string name="PSZ_CommentRelayNoLogs">尚無日誌記錄</string>
-    <string name="PSZ_CommentRelayPlaceholder">透過小號代發訊息…</string>
-    <string name="PSZ_CommentRelayJoinAsAlt">使用代發小號加入群組</string>
-    <string name="PSZ_CommentRelayApplyAsAlt">使用代發小號申請加入群組</string>
-    <string name="PSZ_CommentRelayApplySentAsAlt">已使用代發小號提交入群申請</string>
-    <string name="PSZ_CommentRelayJoiningAsAlt">正在使用小號加入群組…</string>
-    <string name="PSZ_CommentRelayJoinedAsAlt">已使用小號加入群組</string>
-    <string name="PSZ_CommentRelayMainAccountSubtitle">主帳號</string>
-    <string name="PSZ_CommentRelayAltAccountSubtitle">代發小號</string>
+    <string name="PSZ_AccountRelayEnable">啟用帳號中繼</string>
+    <string name="PSZ_AccountRelayRightAlign">右對齊中繼訊息</string>
+    <string name="PSZ_AccountRelayShowAltName">氣泡上方顯示傳送帳號名</string>
+    <string name="PSZ_AccountRelayExcludedAccounts">排除的帳號</string>
+    <string name="PSZ_AccountRelayExcludedNone">無</string>
+    <string name="PSZ_AccountRelayExcludedCount">已排除 %1$d 個</string>
+    <string name="PSZ_AccountRelayLogs">檢視近期日誌</string>
+    <string name="PSZ_AccountRelayLogsEmpty">尚無日誌記錄</string>
+    <string name="PSZ_AccountRelayPlaceholder">透過中繼帳號傳送訊息…</string>
+    <string name="PSZ_AccountRelayPlaceholderAnon">透過中繼帳號匿名傳送…</string>
+    <string name="PSZ_AccountRelayJoinGroup">加入群組</string>
+    <string name="PSZ_AccountRelayApplyJoinGroup">申請加入群組</string>
+    <string name="PSZ_AccountRelayJoinConfirmTitle">加入群組</string>
+    <string name="PSZ_AccountRelayJoinConfirmBody">確定使用 %1$s 加入此群組？</string>
+    <string name="PSZ_AccountRelayApplyConfirmTitle">申請加入群組</string>
+    <string name="PSZ_AccountRelayApplyConfirmBody">確定使用 %1$s 申請加入此群組？</string>
+    <string name="PSZ_AccountRelayChooseAccountToJoin">選擇要加入的帳號</string>
+    <string name="PSZ_AccountRelayJoined">已使用 %1$s 加入群組</string>
+    <string name="PSZ_AccountRelayApplySent">已使用 %1$s 傳送加群申請</string>
+    <string name="PSZ_AccountRelayAnonymousAdmin">匿名管理員</string>
+    <string name="PSZ_AccountRelayCurrentAccount">目前帳號</string>
+    <string name="PSZ_AccountRelayRelayAccount">中繼帳號</string>
+    <string name="PSZ_AccountRelayToastNotLoggedIn">帳號中繼：目標帳號未登入</string>
+    <string name="PSZ_AccountRelayToastSendFailed">帳號中繼：傳送失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastEditFailed">帳號中繼：編輯失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastDeleteFailed">帳號中繼：刪除失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastReactionFailed">帳號中繼：回應失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastCallbackFailed">帳號中繼：按鈕回呼失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastJoinFailed">帳號中繼：加入失敗（%1$s）</string>
+    <string name="PSZ_AccountRelayToastNeedJoin">帳號中繼：%1$s 需要先加入此群組</string>
+    <string name="PSZ_AccountRelayToastChannelPrivate">帳號中繼：目標帳號無法存取此對話</string>
 
     <!-- Module 3: FixupX Instant View -->
-    <string name="PSZ_TwitterFixupxIv">X / Twitter 連結走 FixupX 即時預覽</string>
-    <string name="PSZ_TwitterFixupxIvDesc">透過 i.fixupx.com 以即時預覽方式開啟 X / Twitter 連結</string>
+    <string name="PSZ_TwitterFixupxIv">X / Twitter FixupX 即時預覽</string>
+    <string name="PSZ_TwitterFixupxIvDesc">使用 i.fixupx.com 即時預覽開啟 X / Twitter 連結</string>
     <string name="PSZ_FixupxLoadingIv">正在載入即時預覽…</string>
 
     <!-- Archived Chats Counter -->
-    <string name="PSZ_ArchiveHideCounter">隱藏未讀計數</string>
-    <string name="PSZ_ArchiveShowCounter">顯示未讀計數</string>
+    <string name="PSZ_ArchiveHideCounter">隱藏計數</string>
+    <string name="PSZ_ArchiveShowCounter">顯示計數</string>
 </resources>

@@ -91,9 +91,10 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
 
         ThemeBind.textColor(titleView, Theme.key_actionBarDefaultSubmenuItem);
 
+        int queryAccount = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getReadParticipantsAccount(currentAccount, messageObject);
         TLRPC.TL_messages_getMessageReadParticipants req = new TLRPC.TL_messages_getMessageReadParticipants();
         req.msg_id = messageObject.getId();
-        req.peer = MessagesController.getInstance(currentAccount).getInputPeer(messageObject.getDialogId());
+        req.peer = MessagesController.getInstance(queryAccount).getInputPeer(messageObject.getDialogId());
 
         iconView = new ImageView(context);
         addView(iconView, LayoutHelper.createFrame(24, 24, Gravity.LEFT | Gravity.CENTER_VERTICAL, 11, 0, 0, 0));
@@ -108,7 +109,7 @@ public class MessageSeenView extends FrameLayout implements Theme.Colorable {
             fromId = messageObject.messageOwner.from_id.user_id;
         }
         long finalFromId = fromId;
-        ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+        ConnectionsManager.getInstance(queryAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
             if (error == null && response instanceof Vector) {
                 Vector vector = (Vector) response;
                 ArrayList<Long> unknownUsers = new ArrayList<>();

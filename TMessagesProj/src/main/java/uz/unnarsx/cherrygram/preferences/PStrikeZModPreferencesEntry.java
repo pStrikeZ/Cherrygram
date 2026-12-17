@@ -41,8 +41,8 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
                 ROW_COMMENT_RELAY,
                 IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom,
                 R.drawable.msg_discuss,
-                getString(R.string.PSZ_CommentRelay),
-                getString(R.string.PSZ_CommentRelayDesc),
+                getString(R.string.PSZ_AccountRelayTitle),
+                getString(R.string.PSZ_AccountRelaySubtitle),
                 true
         ));
         items.add(UItem.asShadow(null));

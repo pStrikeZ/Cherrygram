@@ -4382,6 +4382,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         req.flags |= 1;
                         req.data = button.getData();
                     }
+                    if (!req.game && (req.flags & 4) == 0 && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelayBotCallback(currentAccount, messageObject, req, requestDelegate)) {
+                        return;
+                    }
                     getConnectionsManager().sendRequest(req, requestDelegate, ConnectionsManager.RequestFlagFailOnServerErrors);
                 }
             }

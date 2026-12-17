@@ -11889,9 +11889,12 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (DialogObject.isChatDialog(dialog_id)) {
                 final TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-dialog_id);
                 final TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(-dialog_id);
+                long topicId = parentFragment != null ? parentFragment.getTopicId() : 0L;
                 if (chat != null && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isTargetChannel(
-                        currentAccount, chat, parentFragment != null ? parentFragment.getTopicId() : 0L)) {
-                    messageEditText.setHintText(getString(R.string.PSZ_CommentRelayPlaceholder), animated);
+                        currentAccount, chat, topicId)) {
+                    boolean relayAnon = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isActiveSenderAnonymous(
+                            currentAccount, chat, topicId);
+                    messageEditText.setHintText(getString(relayAnon ? R.string.PSZ_AccountRelayPlaceholderAnon : R.string.PSZ_AccountRelayPlaceholder), animated);
                     return;
                 }
                 isChannel = ChatObject.isChannelAndNotMegaGroup(chat);

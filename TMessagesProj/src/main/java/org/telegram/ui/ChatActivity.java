@@ -1275,14 +1275,73 @@ public class ChatActivity extends BaseFragment implements
         return (isThreadChat() && !isTopic) ? threadMessageId : 0L;
     }
 
+    public uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsEntry getMergedSendAsEntry(long peerDialogId) {
+        if (mergedSendAsResult == null) return null;
+        return mergedSendAsResult.findEntry(peerDialogId);
+    }
+
+    private void confirmAndJoinAsAccount(int targetAccount) {
+        if (currentChat == null || getParentActivity() == null) return;
+        String accName = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getAccountDisplayName(targetAccount);
+        AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+        if (currentChat.join_request) {
+            builder.setTitle(getString(R.string.PSZ_AccountRelayApplyConfirmTitle));
+            builder.setMessage(LocaleController.formatString(R.string.PSZ_AccountRelayApplyConfirmBody, accName));
+            builder.setPositiveButton(getString(R.string.PSZ_AccountRelayApplyJoinGroup), (d, w) -> performJoinAsAccount(targetAccount, accName));
+        } else {
+            builder.setTitle(getString(R.string.PSZ_AccountRelayJoinConfirmTitle));
+            builder.setMessage(LocaleController.formatString(R.string.PSZ_AccountRelayJoinConfirmBody, accName));
+            builder.setPositiveButton(getString(R.string.PSZ_AccountRelayJoinGroup), (d, w) -> performJoinAsAccount(targetAccount, accName));
+        }
+        builder.setNegativeButton(getString(R.string.Cancel), null);
+        showDialog(builder.create());
+    }
+
+    private void performJoinAsAccount(int targetAccount, String accName) {
+        if (currentChat == null) return;
+        showBottomOverlayProgress(true, true);
+        uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.joinAsAccount(
+                currentAccount,
+                currentChat,
+                targetAccount,
+                getCommentRelayTopicRootId(),
+                () -> {
+                    showBottomOverlayProgress(false, true);
+                    BulletinFactory.of(ChatActivity.this).createSimpleBulletin(
+                            R.raw.contact_check,
+                            LocaleController.formatString(R.string.PSZ_AccountRelayJoined, accName)
+                    ).show();
+                    updateBottomOverlay(true);
+                    if (chatActivityEnterView != null) {
+                        chatActivityEnterView.updateSendAsButton(true);
+                        chatActivityEnterView.updateFieldHint(true);
+                    }
+                },
+                err -> {
+                    showBottomOverlayProgress(false, true);
+                    if ("INVITE_REQUEST_SENT".equals(err)) {
+                        SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+                        preferences.edit().putLong("dialog_join_requested_time_" + dialog_id, System.currentTimeMillis()).apply();
+                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(
+                                R.raw.contact_check,
+                                LocaleController.formatString(R.string.PSZ_AccountRelayApplySent, accName)
+                        ).show();
+                        updateBottomOverlay(true);
+                    } else {
+                        BulletinFactory.of(ChatActivity.this).createErrorBulletin(err).show();
+                    }
+                    return kotlin.Unit.INSTANCE;
+                }
+        );
+    }
+
     private boolean isCommentRelayAltJoinRequired() {
         if (currentChat == null) return false;
         uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.recordDiscussionOrigin(currentAccount, currentChat, threadMessageObject);
-        return uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.altNeedsJoinGroup(
+        return uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.allAccountsNeedJoin(
                 currentAccount,
                 currentChat,
                 getCommentRelayTopicRootId(),
-                isThreadChat() && !isTopic,
                 () -> {
                     if (!isFinishing()) {
                         updateBottomOverlay(true);
@@ -2258,8 +2317,12 @@ public class ChatActivity extends BaseFragment implements
                 }
                 for (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsEntry entry : mergedSendAsResult.getEntries()) {
                     if (DialogObject.getPeerDialogId(entry.getPeer()) == newPeer) {
+                        if (entry.getNeedsJoin()) {
+                            confirmAndJoinAsAccount(entry.getAccountNum());
+                            return true;
+                        }
                         boolean handled = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.handleSendAsSelection(
-                                currentAccount, currentChat, entry.getPeer(), entry.isAlt()
+                                currentAccount, currentChat, entry
                         );
                         if (chatActivityEnterView != null) {
                             chatActivityEnterView.updateSendAsButton(true);
@@ -9305,33 +9368,20 @@ public class ChatActivity extends BaseFragment implements
                     if (cgJoinChannelFromNews()) return;
                     if (ChatObject.isNotInChat(currentChat) && !(isNewsChannel() && currentChat.in_news)) {
                         if (isCommentRelayAltJoinRequired()) {
-                            showBottomOverlayProgress(true, true);
-                            uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.joinAltChannel(
-                                    currentAccount,
-                                    currentChat,
-                                    getCommentRelayTopicRootId(),
-                                    () -> {
-                                        showBottomOverlayProgress(false, true);
-                                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.contact_check, getString(R.string.PSZ_CommentRelayJoinedAsAlt)).show();
-                                        updateBottomOverlay(true);
-                                        if (chatActivityEnterView != null) {
-                                            chatActivityEnterView.updateSendAsButton(true);
-                                            chatActivityEnterView.updateFieldHint(true);
-                                        }
-                                    },
-                                    err -> {
-                                        showBottomOverlayProgress(false, true);
-                                        if ("INVITE_REQUEST_SENT".equals(err)) {
-                                            SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
-                                            preferences.edit().putLong("dialog_join_requested_time_" + dialog_id, System.currentTimeMillis()).apply();
-                                            BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.contact_check, getString(R.string.PSZ_CommentRelayApplySentAsAlt)).show();
-                                            updateBottomOverlay(true);
-                                        } else {
-                                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(err).show();
-                                        }
-                                        return kotlin.Unit.INSTANCE;
-                                    }
-                            );
+                            java.util.List<Integer> joinableAccounts = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.listJoinableAccounts(currentAccount, currentChat);
+                            if (joinableAccounts.size() > 1 && getParentActivity() != null) {
+                                CharSequence[] labels = new CharSequence[joinableAccounts.size()];
+                                for (int i = 0; i < joinableAccounts.size(); i++) {
+                                    int acc = joinableAccounts.get(i);
+                                    labels[i] = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getAccountDisplayName(acc);
+                                }
+                                AlertDialog.Builder builder = new AlertDialog.Builder(getParentActivity(), getResourceProvider());
+                                builder.setTitle(getString(R.string.PSZ_AccountRelayChooseAccountToJoin));
+                                builder.setItems(labels, (dlg, which) -> confirmAndJoinAsAccount(joinableAccounts.get(which)));
+                                showDialog(builder.create());
+                            } else if (joinableAccounts.size() == 1) {
+                                confirmAndJoinAsAccount(joinableAccounts.get(0));
+                            }
                         } else if (currentChat.join_request) {
 //                            showDialog(new JoinGroupAlert(context, currentChat, null, this));
                             showBottomOverlayProgress(true, true);
@@ -22557,10 +22607,9 @@ public class ChatActivity extends BaseFragment implements
         } else if (id == NotificationCenter.pstrikezCommentRelayUpdated) {
             mergedSendAsResult = null;
             if (messages != null && !messages.isEmpty()) {
-                boolean commentsCtx = isThreadChat() && !isTopic;
                 for (int i = 0; i < messages.size(); i++) {
                     MessageObject m = messages.get(i);
-                    boolean right = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, m, commentsCtx);
+                    boolean right = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, m);
                     if (right != m.pstrikezRelayedRightAlign) {
                         m.pstrikezRelayedRightAlign = right;
                         m.isOutOwnerCached = null;
@@ -23237,7 +23286,7 @@ public class ChatActivity extends BaseFragment implements
             if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
                 continue;
             }
-            if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+            if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj)) {
                 obj.pstrikezRelayedRightAlign = true;
                 obj.isOutOwnerCached = null;
             }
@@ -27872,7 +27921,7 @@ public class ChatActivity extends BaseFragment implements
                 if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
                     continue;
                 }
-                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj)) {
                     obj.pstrikezRelayedRightAlign = true;
                     obj.isOutOwnerCached = null;
                 }
@@ -28015,7 +28064,7 @@ public class ChatActivity extends BaseFragment implements
                 if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
                     continue;
                 }
-                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj)) {
                     obj.pstrikezRelayedRightAlign = true;
                     obj.isOutOwnerCached = null;
                 }
@@ -30179,19 +30228,16 @@ public class ChatActivity extends BaseFragment implements
                     } else {
                         if (currentChat.join_request) {
                             shouldApply = true;
-                            boolean altJoin = isCommentRelayAltJoinRequired();
                             if (requestedTime > 0 && System.currentTimeMillis() - requestedTime < 1000 * 60 * 2) {
-                                bottomOverlayChatText.setText(LocaleController.getString(altJoin ? R.string.PSZ_CommentRelayApplySentAsAlt : (ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestSentNoCaps : R.string.GroupJoinRequestSentNoCaps)), true);
+                                bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestSentNoCaps : R.string.GroupJoinRequestSentNoCaps), true);
                                 bottomOverlayChatText.setEnabled(false);
                             } else {
-                                bottomOverlayChatText.setText(LocaleController.getString(altJoin ? R.string.PSZ_CommentRelayApplyAsAlt : (ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestNoCaps : R.string.GroupJoinRequestNoCaps)));
+                                bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestNoCaps : R.string.GroupJoinRequestNoCaps));
                                 bottomOverlayChatText.setEnabled(true);
                                 accentTextButton = true;
                             }
                         } else {
-                            if (isCommentRelayAltJoinRequired()) {
-                                bottomOverlayChatText.setText(LocaleController.getString(R.string.PSZ_CommentRelayJoinAsAlt));
-                            } else if (isNewsChannel()) setChannelMembershipText(channelMembershipLabel(false), "add_news");
+                            if (isNewsChannel()) setChannelMembershipText(channelMembershipLabel(false), "add_news");
                             else bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinNoCaps : R.string.GroupJoinNoCaps));
                             bottomOverlayChatText.setEnabled(true);
                             showGiftButton = chatInfo != null && chatInfo.stargifts_available;

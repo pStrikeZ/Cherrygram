@@ -6,13 +6,22 @@ import org.telegram.messenger.AndroidUtilities
 import org.telegram.messenger.ApplicationLoader
 import org.telegram.messenger.ChatObject
 import org.telegram.messenger.DialogObject
+import org.telegram.messenger.FileLoader
 import org.telegram.messenger.FileLog
+import org.telegram.messenger.ImageLocation
+import org.telegram.messenger.LocaleController
+import org.telegram.messenger.MediaDataController
 import org.telegram.messenger.MessageObject
 import org.telegram.messenger.MessagesController
 import org.telegram.messenger.NotificationCenter
+import org.telegram.messenger.R
 import org.telegram.messenger.SendMessagesHelper
 import org.telegram.messenger.UserConfig
+import org.telegram.messenger.UserObject
+import org.telegram.messenger.Utilities
 import org.telegram.tgnet.ConnectionsManager
+import org.telegram.tgnet.RequestDelegate
+import org.telegram.tgnet.TLObject
 import org.telegram.tgnet.TLRPC
 import java.io.File
 import java.text.SimpleDateFormat
@@ -36,15 +45,22 @@ object CommentRelayController {
 
     data class MergedSendAsEntry(
         val peer: TLRPC.Peer,
-        val isAlt: Boolean,
-        val premiumRequired: Boolean
+        val accountNum: Int,
+        val accountUserId: Long,
+        val isOtherAccount: Boolean,
+        val premiumRequired: Boolean,
+        val needsJoin: Boolean,
+        val isAnonymousAdmin: Boolean
     )
 
     data class MergedSendAsResult(
         val sendAsPeers: TLRPC.TL_channels_sendAsPeers,
-        val altPeerIds: Set<Long>,
         val entries: List<MergedSendAsEntry>
-    )
+    ) {
+        fun findEntry(peerDialogId: Long): MergedSendAsEntry? {
+            return entries.firstOrNull { DialogObject.getPeerDialogId(it.peer) == peerDialogId }
+        }
+    }
 
     @Volatile
     private var cachedConfig: CommentRelayConfig? = null
@@ -54,40 +70,20 @@ object CommentRelayController {
     private val memLogs = ArrayDeque<String>()
     private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
-    private val knownDiscChats = ConcurrentHashMap.newKeySet<Long>()
     private val origins = ConcurrentHashMap<Long, OriginInfo>()
-    private val relayedMsgs = ConcurrentHashMap.newKeySet<Pair<Long, Int>>()
-    private val inflightResolve = ConcurrentHashMap<Long, MutableList<(Boolean, String?) -> Unit>>()
-    private val altSendAsCache = ConcurrentHashMap<Long, TLRPC.TL_channels_sendAsPeers>()
-    private val altSendAsLoading = ConcurrentHashMap.newKeySet<Long>()
+    /** (dialogId, msgId) -> senderUserId */
+    private val relayedMsgSenders = ConcurrentHashMap<Pair<Long, Int>, Long>()
+    /** (accountNum, chatId) -> inflight resolve callbacks */
+    private val inflightResolve = ConcurrentHashMap<Pair<Int, Long>, MutableList<(Boolean, String?) -> Unit>>()
+    /** (accountNum, chatId) -> cached sendAsPeers */
+    private val altSendAsCache = ConcurrentHashMap<Pair<Int, Long>, TLRPC.TL_channels_sendAsPeers>()
+    private val altSendAsLoading = ConcurrentHashMap.newKeySet<Pair<Int, Long>>()
+    /** (dialogId, msgId) -> chosen reactions list for active relay */
     private val altReactions = ConcurrentHashMap<Pair<Long, Int>, List<TLRPC.Reaction>>()
+    /** (accountNum, chatId) -> SQLite lookup already triggered */
+    private val storageLookupTriggered = ConcurrentHashMap.newKeySet<Pair<Int, Long>>()
 
-    private fun fetchAltSendAs(altAccount: Int, chatId: Long) {
-        if (!altSendAsLoading.add(chatId)) return
-        val altMc = MessagesController.getInstance(altAccount)
-        val altChat = altMc.getChat(chatId)
-        if (!isAltChatValid(altChat)) {
-            altSendAsLoading.remove(chatId)
-            return
-        }
-        val cm = ConnectionsManager.getInstance(altAccount)
-        cm.setAppPaused(false, false)
-        val req = TLRPC.TL_channels_getSendAs()
-        req.peer = altMc.getInputPeer(-chatId)
-        cm.sendRequest(req) { response, _ ->
-            altSendAsLoading.remove(chatId)
-            if (response is TLRPC.TL_channels_sendAsPeers) {
-                altSendAsCache[chatId] = response
-                AndroidUtilities.runOnUIThread {
-                    altMc.putUsers(response.users, false)
-                    altMc.putChats(response.chats, false)
-                    NotificationCenter.getGlobalInstance().postNotificationName(
-                        NotificationCenter.pstrikezCommentRelayUpdated
-                    )
-                }
-            }
-        }
-    }
+    // ==================== Config & Logging ====================
 
     @JvmStatic
     fun getConfig(): CommentRelayConfig {
@@ -160,6 +156,41 @@ object CommentRelayController {
         }
     }
 
+    private fun showToast(text: String) {
+        AndroidUtilities.runOnUIThread {
+            try {
+                Toast.makeText(ApplicationLoader.applicationContext, text, Toast.LENGTH_SHORT).show()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun formatError(code: String?): String {
+        return when {
+            code.isNullOrBlank() -> "UNKNOWN_ERROR"
+            code.contains("CHAT_WRITE_FORBIDDEN") -> "CHAT_WRITE_FORBIDDEN"
+            code.contains("USER_BANNED_IN_CHANNEL") -> "USER_BANNED_IN_CHANNEL"
+            code.contains("CHANNEL_PRIVATE") -> "CHANNEL_PRIVATE"
+            code.contains("CHAT_GUEST_SEND_FORBIDDEN") -> "CHAT_GUEST_SEND_FORBIDDEN"
+            code.contains("INVITE_REQUEST_SENT") -> "INVITE_REQUEST_SENT"
+            code.contains("SLOWMODE_WAIT") -> code
+            else -> code
+        }
+    }
+
+    // ==================== Multi-Account Discovery ====================
+
+    @JvmStatic
+    fun listActivatedAccounts(): List<Int> {
+        val res = ArrayList<Int>()
+        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            if (UserConfig.getInstance(i).isClientActivated) {
+                res.add(i)
+            }
+        }
+        return res
+    }
+
     @JvmStatic
     fun findAccountNumByUserId(userId: Long): Int {
         if (userId == 0L) return -1
@@ -173,37 +204,132 @@ object CommentRelayController {
     }
 
     @JvmStatic
+    fun getAccountDisplayName(accountNum: Int): String {
+        if (accountNum < 0) return ""
+        val user = UserConfig.getInstance(accountNum).currentUser
+        if (user != null) {
+            val name = UserObject.getUserName(user)
+            if (!name.isNullOrBlank()) return name
+        }
+        return "Account #${accountNum + 1}"
+    }
+
+    private fun isAccountEligible(accountNum: Int, cfg: CommentRelayConfig): Boolean {
+        if (accountNum < 0) return false
+        val uc = UserConfig.getInstance(accountNum)
+        if (!uc.isClientActivated) return false
+        val uid = uc.clientUserId
+        return uid != 0L && !cfg.excludedUserIds.contains(uid)
+    }
+
+    private fun listEligibleOtherAccounts(viewerAccount: Int, cfg: CommentRelayConfig): List<Int> {
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        val result = ArrayList<Int>()
+        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            val uc = UserConfig.getInstance(i)
+            if (uc.isClientActivated && uc.clientUserId != 0L && uc.clientUserId != viewerUid) {
+                if (!cfg.excludedUserIds.contains(uc.clientUserId)) {
+                    result.add(i)
+                }
+            }
+        }
+        return result
+    }
+
+    @JvmStatic
     fun isActive(): Boolean {
         val cfg = getConfig()
-        return cfg.enabled && cfg.mainUserId != 0L && cfg.altUserId != 0L && cfg.mainUserId != cfg.altUserId
+        if (!cfg.enabled) return false
+        var eligibleCount = 0
+        for (i in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            if (isAccountEligible(i, cfg)) eligibleCount++
+        }
+        return eligibleCount >= 2
     }
 
-    @JvmStatic
-    fun isMainAccount(accountNum: Int): Boolean {
-        val cfg = getConfig()
-        if (!cfg.enabled || cfg.mainUserId == 0L || cfg.altUserId == 0L || cfg.mainUserId == cfg.altUserId) {
+    // ==================== Chat Eligibility & State ====================
+
+    private fun isChatValid(chat: TLRPC.Chat?): Boolean {
+        return chat != null && !chat.min && chat !is TLRPC.TL_channelForbidden
+    }
+
+    private fun isAccountInChat(accountNum: Int, chatId: Long): Boolean {
+        val chat = MessagesController.getInstance(accountNum).getChat(chatId)
+        if (!isChatValid(chat)) {
+            triggerStorageChatLoad(accountNum, chatId)
             return false
         }
-        return UserConfig.getInstance(accountNum).clientUserId == cfg.mainUserId
+        return ChatObject.isInChat(chat)
     }
 
-    /**
-     * Real server-side premium check on the alt account (never uses hookable isPremium()).
-     */
-    @JvmStatic
-    fun hasRealPremium(accountNum: Int): Boolean {
-        if (accountNum < 0 || accountNum >= UserConfig.MAX_ACCOUNT_COUNT) return false
-        val user = UserConfig.getInstance(accountNum).currentUser ?: return false
-        return user.premium
+    private fun triggerStorageChatLoad(accountNum: Int, chatId: Long) {
+        val key = Pair(accountNum, chatId)
+        if (!storageLookupTriggered.add(key)) return
+        // NEVER call getChatSync inside storageQueue (causes self-deadlock). Always use globalQueue.
+        Utilities.globalQueue.postRunnable {
+            try {
+                val loaded = AccountInstance.getInstance(accountNum).messagesStorage.getChatSync(chatId)
+                if (loaded != null) {
+                    AndroidUtilities.runOnUIThread {
+                        MessagesController.getInstance(accountNum).putChat(loaded, true)
+                        NotificationCenter.getGlobalInstance().postNotificationName(
+                            NotificationCenter.pstrikezCommentRelayUpdated
+                        )
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
-    private fun publicUsername(chat: TLRPC.Chat?): String {
+    private fun canAccountSendInChat(viewerAccount: Int, accountNum: Int, mainChat: TLRPC.Chat): Boolean {
+        val accChat = MessagesController.getInstance(accountNum).getChat(mainChat.id)
+        if (!isChatValid(accChat)) {
+            triggerStorageChatLoad(accountNum, mainChat.id)
+            return false
+        }
+        if (ChatObject.isChannelAndNotMegaGroup(mainChat)) {
+            return ChatObject.canPost(accChat)
+        }
+        if (ChatObject.isNotInChat(accChat)) {
+            if (accChat!!.kicked || accChat.deactivated || accChat is TLRPC.TL_channelForbidden || accChat is TLRPC.TL_chatForbidden) {
+                return false
+            }
+            val linkedId = MessagesController.getInstance(viewerAccount).getChatFull(mainChat.id)?.linked_chat_id ?: 0L
+            val isLinkedDiscussion = mainChat.has_link || linkedId != 0L
+            if (!isLinkedDiscussion) {
+                return false
+            }
+            if (accChat.join_to_send || accChat.join_request || mainChat.join_to_send || mainChat.join_request) {
+                return false
+            }
+            return isJoinableByOtherAccount(viewerAccount, mainChat, accountNum) && ChatObject.canWriteToChat(accChat)
+        }
+        return ChatObject.canWriteToChat(accChat)
+    }
+
+    private fun viewerCanSend(viewerAccount: Int, chat: TLRPC.Chat): Boolean {
+        if (ChatObject.isChannelAndNotMegaGroup(chat)) {
+            return ChatObject.canPost(chat)
+        }
+        if (ChatObject.isNotInChat(chat)) {
+            if (chat.kicked || chat.deactivated || chat is TLRPC.TL_channelForbidden || chat is TLRPC.TL_chatForbidden) {
+                return false
+            }
+            val linkedId = MessagesController.getInstance(viewerAccount).getChatFull(chat.id)?.linked_chat_id ?: 0L
+            val isLinkedDiscussion = chat.has_link || linkedId != 0L
+            return isLinkedDiscussion && !(chat.join_to_send || chat.join_request)
+        }
+        return ChatObject.canWriteToChat(chat)
+    }
+
+    private fun getPublicUsername(chat: TLRPC.Chat?): String {
         if (chat == null) return ""
-        if (!chat.username.isNullOrEmpty()) return chat.username
+        if (!chat.username.isNullOrBlank()) return chat.username
         val usernames = chat.usernames
         if (usernames != null) {
             for (u in usernames) {
-                if (u != null && u.active && !u.username.isNullOrEmpty()) {
+                if (u != null && u.active && !u.username.isNullOrBlank()) {
                     return u.username
                 }
             }
@@ -211,507 +337,797 @@ object CommentRelayController {
         return ""
     }
 
-    private fun mainCanSend(chat: TLRPC.Chat): Boolean {
-        if (ChatObject.isInChat(chat)) {
-            return ChatObject.canWriteToChat(chat)
-        }
-        return !chat.join_to_send && ChatObject.canWriteToChat(chat)
-    }
-
     @JvmStatic
-    fun isCommentDiscussion(accountNum: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
-        if (chat == null || !ChatObject.isMegagroup(chat)) return false
+    fun isSupportedChannel(viewerAccount: Int, chat: TLRPC.Chat?): Boolean {
+        if (chat == null || chat is TLRPC.TL_channelForbidden) return false
         val cfg = getConfig()
-        val id = chat.id
-        if (cfg.excludeGroups.contains(id)) return false
-        if (cfg.groups.contains(id)) return true
-        if (knownDiscChats.contains(id)) return true
+        if (!cfg.enabled || !isAccountEligible(viewerAccount, cfg)) return false
+        if (cfg.excludeGroups.contains(chat.id)) return false
+        val others = listEligibleOtherAccounts(viewerAccount, cfg)
+        if (others.isEmpty()) return false
 
-        val mc = MessagesController.getInstance(accountNum)
-        val chatFull = mc.getChatFull(id)
-        val isLinked = chat.has_link || (chatFull != null && chatFull.linked_chat_id != 0L)
-        if (isLinked) {
-            knownDiscChats.add(id)
+        if (ChatObject.isMegagroup(chat)) {
             return true
         }
-        if (topicRootId > 0L) {
-            // Check if topicRootId represents a comment thread (linked channel post)
-            knownDiscChats.add(id)
-            return true
+        // Broadcast channels: only signed channels where at least one eligible account can post
+        if (ChatObject.isChannelAndNotMegaGroup(chat)) {
+            if (!chat.signatures && !chat.signature_profiles) {
+                return false
+            }
+            if (ChatObject.canPost(chat)) return true
+            return others.any { canAccountSendInChat(viewerAccount, it, chat) }
         }
         return false
     }
 
     @JvmStatic
-    fun recordDiscussionOrigin(accountNum: Int, mainChat: TLRPC.Chat?, threadMessage: MessageObject?) {
-        if (mainChat == null || !ChatObject.isMegagroup(mainChat)) return
-        val mc = MessagesController.getInstance(accountNum)
-        val chatFull = mc.getChatFull(mainChat.id)
-        var origChannelId = chatFull?.linked_chat_id ?: 0L
+    fun recordDiscussionOrigin(viewerAccount: Int, chat: TLRPC.Chat?, threadMessageObject: MessageObject?) {
+        if (chat == null || !ChatObject.isMegagroup(chat)) return
+        val mc = MessagesController.getInstance(viewerAccount)
+        val discUsername = getPublicUsername(chat)
+
+        var origChannelId = 0L
         var origMsgId = 0
-        var origUsername = ""
-        val discUsername = publicUsername(mainChat)
-
-        if (origChannelId != 0L) {
-            val linked = mc.getChat(origChannelId)
-            origUsername = publicUsername(linked)
-        }
-        val fwd = threadMessage?.messageOwner?.fwd_from
+        val fwd = threadMessageObject?.messageOwner?.fwd_from
         if (fwd != null) {
-            if (fwd.saved_from_peer is TLRPC.TL_peerChannel) {
-                val chId = fwd.saved_from_peer.channel_id
-                if (origChannelId == 0L) origChannelId = chId
-                if (origUsername.isEmpty()) {
-                    origUsername = publicUsername(mc.getChat(chId))
-                }
-                knownDiscChats.add(mainChat.id)
+            val savedPeer = fwd.saved_from_peer ?: fwd.from_id
+            if (savedPeer is TLRPC.TL_peerChannel && savedPeer.channel_id != 0L) {
+                origChannelId = savedPeer.channel_id
             }
-            if (fwd.saved_from_msg_id > 0) {
-                origMsgId = fwd.saved_from_msg_id
-            }
+            origMsgId = if (fwd.saved_from_msg_id != 0) fwd.saved_from_msg_id else fwd.channel_post
         }
-        if (origChannelId != 0L || discUsername.isNotEmpty() || origUsername.isNotEmpty()) {
-            val prev = origins[mainChat.id]
-            origins[mainChat.id] = OriginInfo(
-                origChannelId = if (origChannelId != 0L) origChannelId else (prev?.origChannelId ?: 0L),
-                origMsgId = if (origMsgId > 0) origMsgId else (prev?.origMsgId ?: 0),
-                discUsername = discUsername.ifEmpty { prev?.discUsername ?: "" },
-                origUsername = origUsername.ifEmpty { prev?.origUsername ?: "" }
-            )
-        }
-    }
-
-    private fun extractOrigin(accountNum: Int, mainChat: TLRPC.Chat, topicRootId: Long): OriginInfo {
-        recordDiscussionOrigin(accountNum, mainChat, null)
-        val cached = origins[mainChat.id]
-        val discUsername = publicUsername(mainChat).ifEmpty { cached?.discUsername ?: "" }
-        val mc = MessagesController.getInstance(accountNum)
-        val linkedId = mc.getChatFull(mainChat.id)?.linked_chat_id ?: 0L
-        val origChannelId = if (linkedId != 0L) linkedId else (cached?.origChannelId ?: 0L)
-        val origUsername = (if (origChannelId != 0L) publicUsername(mc.getChat(origChannelId)) else "")
-            .ifEmpty { cached?.origUsername ?: "" }
-        val origMsgId = cached?.origMsgId ?: if (topicRootId > 0) topicRootId.toInt() else 0
-        return OriginInfo(origChannelId, origMsgId, discUsername, origUsername)
-    }
-
-    @JvmStatic
-    fun isTargetChannel(accountNum: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
-        if (chat == null || !ChatObject.isMegagroup(chat)) return false
-        val cfg = getConfig()
-        if (!cfg.enabled || cfg.mainUserId == 0L || cfg.altUserId == 0L || cfg.mainUserId == cfg.altUserId) {
-            return false
-        }
-        if (UserConfig.getInstance(accountNum).clientUserId != cfg.mainUserId) {
-            return false
-        }
-        if (!isCommentDiscussion(accountNum, chat, topicRootId)) {
-            return false
-        }
-        if (!mainCanSend(chat)) {
-            return true
-        }
-        val modeOverride = cfg.chatMode[chat.id]
-        if (modeOverride != null) {
-            return modeOverride
-        }
-        if (cfg.skipAdminGroups) {
-            if (isAdminOrCreator(chat)) return false
-            val mc = MessagesController.getInstance(accountNum)
+        if (origChannelId == 0L) {
             val linkedId = mc.getChatFull(chat.id)?.linked_chat_id ?: 0L
-            if (linkedId != 0L && isAdminOrCreator(mc.getChat(linkedId))) {
-                return false
-            }
-            val origId = origins[chat.id]?.origChannelId ?: 0L
-            if (origId != 0L && isAdminOrCreator(mc.getChat(origId))) {
-                return false
+            if (linkedId != 0L) origChannelId = linkedId
+        }
+        val origUsername = if (origChannelId != 0L) getPublicUsername(mc.getChat(origChannelId)) else ""
+        val prev = origins[chat.id]
+        origins[chat.id] = OriginInfo(
+            origChannelId = if (origChannelId != 0L) origChannelId else (prev?.origChannelId ?: 0L),
+            origMsgId = if (origMsgId != 0) origMsgId else (prev?.origMsgId ?: 0),
+            discUsername = discUsername.ifEmpty { prev?.discUsername ?: "" },
+            origUsername = origUsername.ifEmpty { prev?.origUsername ?: "" }
+        )
+    }
+
+    private fun extractOrigin(viewerAccount: Int, chat: TLRPC.Chat, topicRootId: Long): OriginInfo {
+        val prev = origins[chat.id]
+        val mc = MessagesController.getInstance(viewerAccount)
+        val discUsername = getPublicUsername(chat).ifEmpty { prev?.discUsername ?: "" }
+        val linkedId = mc.getChatFull(chat.id)?.linked_chat_id ?: 0L
+        val origChannelId = if (linkedId != 0L) linkedId else (prev?.origChannelId ?: 0L)
+        val origUsername = if (origChannelId != 0L) {
+            getPublicUsername(mc.getChat(origChannelId)).ifEmpty { prev?.origUsername ?: "" }
+        } else {
+            prev?.origUsername ?: ""
+        }
+        return OriginInfo(
+            origChannelId = origChannelId,
+            origMsgId = prev?.origMsgId ?: 0,
+            discUsername = discUsername,
+            origUsername = origUsername
+        )
+    }
+
+    /**
+     * Resolves the target relay account index (>= 0) if the current viewer should relay through
+     * another account for this chat; returns -1 if the viewer should send natively.
+     */
+    @JvmStatic
+    fun resolveTargetAccount(viewerAccount: Int, chat: TLRPC.Chat?, topicRootId: Long = 0L): Int {
+        if (chat == null || !isSupportedChannel(viewerAccount, chat)) return -1
+        val cfg = getConfig()
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        val selectedUid = cfg.getChatAccount(viewerUid, chat.id)
+
+        if (selectedUid != null) {
+            if (selectedUid == viewerUid) return -1
+            val acc = findAccountNumByUserId(selectedUid)
+            if (acc >= 0 && isAccountEligible(acc, cfg)) {
+                return acc
             }
         }
-        if (cfg.groups.contains(chat.id)) {
+
+        // No explicit selection: if viewer can send natively, do not auto-relay.
+        if (viewerCanSend(viewerAccount, chat)) return -1
+
+        // Viewer cannot send (e.g. join_to_send or not in chat): pick first eligible account already able to send.
+        for (other in listEligibleOtherAccounts(viewerAccount, cfg)) {
+            if (canAccountSendInChat(viewerAccount, other, chat)) {
+                return other
+            }
+        }
+        return -1
+    }
+
+    @JvmStatic
+    fun isTargetChannel(viewerAccount: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
+        return resolveTargetAccount(viewerAccount, chat, topicRootId) >= 0
+    }
+
+    @JvmStatic
+    fun shouldBypassJoinToSend(viewerAccount: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
+        if (chat == null || !isSupportedChannel(viewerAccount, chat)) return false
+        val targetAcc = resolveTargetAccount(viewerAccount, chat, topicRootId)
+        if (targetAcc < 0) return false
+        return canAccountSendInChat(viewerAccount, targetAcc, chat)
+    }
+
+    private fun isJoinableByOtherAccount(viewerAccount: Int, chat: TLRPC.Chat, otherAccount: Int): Boolean {
+        if (!ChatObject.isMegagroup(chat)) return false
+        if (getPublicUsername(chat).isNotEmpty()) return true
+        val mc = MessagesController.getInstance(viewerAccount)
+        val linkedId = mc.getChatFull(chat.id)?.linked_chat_id ?: (origins[chat.id]?.origChannelId ?: 0L)
+        if (linkedId != 0L) {
+            val linkedChat = mc.getChat(linkedId)
+            if (getPublicUsername(linkedChat).isNotEmpty()) return true
+            val otherLinked = MessagesController.getInstance(otherAccount).getChat(linkedId)
+            if (isChatValid(otherLinked) && ChatObject.isInChat(otherLinked)) return true
+        }
+        return false
+    }
+
+    @JvmStatic
+    fun accountNeedsJoin(targetChat: TLRPC.Chat?, accountNum: Int): Boolean {
+        if (targetChat == null || accountNum < 0) return false
+        if (!ChatObject.isMegagroup(targetChat)) return false
+        val accChat = MessagesController.getInstance(accountNum).getChat(targetChat.id)
+        if (!isChatValid(accChat)) {
+            triggerStorageChatLoad(accountNum, targetChat.id)
             return true
         }
-        return cfg.autoComments && !cfg.onlyJoinToSend
-    }
-
-    private fun isAdminOrCreator(chat: TLRPC.Chat?): Boolean {
-        if (chat == null) return false
-        return chat.creator || chat.admin_rights != null
+        return ChatObject.isNotInChat(accChat)
     }
 
     @JvmStatic
-    fun shouldBypassJoinToSend(accountNum: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
-        return isTargetChannel(accountNum, chat, topicRootId)
-    }
-
-    private fun isAltChatValid(chat: TLRPC.Chat?): Boolean {
-        if (chat == null) return false
-        if (chat is TLRPC.TL_channelForbidden) return false
-        return chat.access_hash != 0L
-    }
-
-    @JvmStatic
-    fun resolveAltChannelForUi(
-        mainAccount: Int,
-        mainChat: TLRPC.Chat?,
-        topicRootId: Long,
-        onResolved: Runnable?
-    ): TLRPC.Chat? {
-        if (mainChat == null || !isMainAccount(mainAccount)) return null
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) return null
-        if (!isCommentDiscussion(mainAccount, mainChat, topicRootId)) return null
-
-        val altChat = MessagesController.getInstance(altAccount).getChat(mainChat.id)
-        if (isAltChatValid(altChat)) {
-            return altChat
-        }
-        if (onResolved != null) {
-            val origin = extractOrigin(mainAccount, mainChat, topicRootId)
-            val altHasOrig = origin.origChannelId != 0L && isAltChatValid(
-                MessagesController.getInstance(altAccount).getChat(origin.origChannelId)
-            )
-            if (origin.discUsername.isNotEmpty() || origin.origUsername.isNotEmpty() || altHasOrig) {
-                resolveAltChannel(altAccount, mainChat.id, origin) { ok, _ ->
-                    if (ok) {
-                        AndroidUtilities.runOnUIThread(onResolved)
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    @JvmStatic
-    fun altNeedsJoinGroup(
-        mainAccount: Int,
+    fun allAccountsNeedJoin(
+        viewerAccount: Int,
         mainChat: TLRPC.Chat?,
         topicRootId: Long,
         onStateChanged: Runnable?
     ): Boolean {
-        return altNeedsJoinGroup(mainAccount, mainChat, topicRootId, true, onStateChanged)
-    }
-
-    @JvmStatic
-    fun altNeedsJoinGroup(
-        mainAccount: Int,
-        mainChat: TLRPC.Chat?,
-        topicRootId: Long,
-        isThreadChat: Boolean,
-        onStateChanged: Runnable?
-    ): Boolean {
-        if (mainChat == null) return false
-        val mainNeedsJoin = ChatObject.isNotInChat(mainChat) && (!isThreadChat || mainChat.join_to_send)
-        if (!mainNeedsJoin && mainCanSend(mainChat)) {
+        if (mainChat == null || !ChatObject.isMegagroup(mainChat)) return false
+        if (!isSupportedChannel(viewerAccount, mainChat)) return false
+        if (!(mainChat.join_to_send || mainChat.join_request) && ChatObject.isInChat(mainChat)) {
             return false
         }
-        if (!shouldBypassJoinToSend(mainAccount, mainChat, topicRootId)) {
-            return false
-        }
-        val altChat = resolveAltChannelForUi(mainAccount, mainChat, topicRootId, onStateChanged)
-        if (altChat == null || altChat.min) {
-            return true
-        }
-        val requiresJoin = !isThreadChat || mainChat.join_to_send || mainChat.join_request || altChat.join_to_send || !ChatObject.canWriteToChat(altChat)
-        return !ChatObject.isInChat(altChat) && requiresJoin
-    }
+        if (viewerCanSend(viewerAccount, mainChat)) return false
 
-    @JvmStatic
-    fun joinAltChannel(
-        mainAccount: Int,
-        mainChat: TLRPC.Chat?,
-        topicRootId: Long,
-        onDone: Runnable?,
-        onError: ((String) -> Unit)?
-    ) {
-        if (mainChat == null) return
         val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) {
-            val msg = "Alt account not logged in"
-            appendLog("joinAltChannel failed: alt account missing")
-            onError?.invoke(msg)
-            return
-        }
-
-        fun doJoin(altChat: TLRPC.Chat) {
-            if (ChatObject.isInChat(altChat)) {
-                AndroidUtilities.runOnUIThread {
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pstrikezCommentRelayUpdated)
-                    onDone?.run()
+        val others = listEligibleOtherAccounts(viewerAccount, cfg)
+        for (other in others) {
+            val otherChat = MessagesController.getInstance(other).getChat(mainChat.id)
+            if (isChatValid(otherChat)) {
+                if (ChatObject.isInChat(otherChat) && ChatObject.canWriteToChat(otherChat)) {
+                    return false
                 }
-                return
-            }
-            val req = TLRPC.TL_channels_joinChannel()
-            req.channel = MessagesController.getInstance(altAccount).getInputChannel(altChat.id)
-            appendLog("joinAltChannel: requesting join for chat=${altChat.id}")
-            ConnectionsManager.getInstance(altAccount).sendRequest(req) { response, error ->
-                AndroidUtilities.runOnUIThread {
-                    if (error != null) {
-                        appendLog("joinAltChannel error=${error.text}")
-                        if ("INVITE_REQUEST_SENT" == error.text) {
-                            onError?.invoke("INVITE_REQUEST_SENT")
-                        } else {
-                            onError?.invoke(formatError(error.text))
-                        }
-                        return@runOnUIThread
+            } else {
+                // Kick off async resolution so UI refreshes once loaded
+                val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
+                resolveAltChannel(other, mainChat.id, origin) { ok, _ ->
+                    if (ok && onStateChanged != null) {
+                        AndroidUtilities.runOnUIThread(onStateChanged)
                     }
-                    if (response is TLRPC.Updates) {
-                        MessagesController.getInstance(altAccount).processUpdates(response, false)
-                    }
-                    val updated = MessagesController.getInstance(altAccount).getChat(altChat.id)
-                    if (updated != null) {
-                        updated.left = false
-                    }
-                    appendLog("joinAltChannel success chat=${altChat.id}")
-                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pstrikezCommentRelayUpdated)
-                    onDone?.run()
                 }
             }
         }
+        return true
+    }
 
-        val existing = MessagesController.getInstance(altAccount).getChat(mainChat.id)
-        if (isAltChatValid(existing)) {
-            doJoin(existing!!)
-            return
+    /**
+     * Returns all accounts (including viewer if joinable + other eligible joinable accounts)
+     * that can be picked to join this megagroup.
+     */
+    @JvmStatic
+    fun listJoinableAccounts(viewerAccount: Int, chat: TLRPC.Chat?): List<Int> {
+        if (chat == null || !ChatObject.isMegagroup(chat)) return emptyList()
+        val cfg = getConfig()
+        val res = ArrayList<Int>()
+        if (isAccountEligible(viewerAccount, cfg) && ChatObject.isNotInChat(chat)) {
+            res.add(viewerAccount)
         }
-        val origin = extractOrigin(mainAccount, mainChat, topicRootId)
-        resolveAltChannel(altAccount, mainChat.id, origin) { ok, err ->
-            if (!ok) {
-                onError?.invoke(formatError(err ?: "RESOLVE_FAILED"))
-                return@resolveAltChannel
+        for (other in listEligibleOtherAccounts(viewerAccount, cfg)) {
+            if (accountNeedsJoin(chat, other) && isJoinableByOtherAccount(viewerAccount, chat, other)) {
+                res.add(other)
             }
-            val resolved = MessagesController.getInstance(altAccount).getChat(mainChat.id)
-            if (!isAltChatValid(resolved)) {
-                onError?.invoke(formatError("CHANNEL_PRIVATE"))
-                return@resolveAltChannel
-            }
-            doJoin(resolved!!)
         }
+        return res
+    }
+
+    // ==================== Anonymous Admin & Native Send-As ====================
+
+    @JvmStatic
+    fun isAccountAnonymousAdmin(chat: TLRPC.Chat?, accountNum: Int): Boolean {
+        if (chat == null || accountNum < 0) return false
+        val accChat = MessagesController.getInstance(accountNum).getChat(chat.id)
+        if (!isChatValid(accChat)) return false
+        return accChat!!.admin_rights != null && accChat.admin_rights.anonymous
     }
 
     @JvmStatic
-    fun resolveAltChannel(
+    fun isActiveSenderAnonymous(viewerAccount: Int, chat: TLRPC.Chat?, topicRootId: Long): Boolean {
+        if (chat == null || !ChatObject.isMegagroup(chat)) return false
+        val targetAcc = resolveTargetAccount(viewerAccount, chat, topicRootId)
+        val activeAcc = if (targetAcc >= 0) targetAcc else viewerAccount
+        if (!isAccountAnonymousAdmin(chat, activeAcc)) return false
+        val activeFull = MessagesController.getInstance(activeAcc).getChatFull(chat.id)
+        val def = activeFull?.default_send_as
+        return def == null || DialogObject.getPeerDialogId(def) == -chat.id
+    }
+
+    private fun supportsNativeSendAs(accountNum: Int, chatId: Long): Boolean {
+        val mc = MessagesController.getInstance(accountNum)
+        val chat = mc.getChat(chatId) ?: return false
+        if (!ChatObject.isMegagroup(chat)) return false
+        if (chat.admin_rights != null && chat.admin_rights.anonymous) return true
+        val cached = altSendAsCache[Pair(accountNum, chatId)]
+        if (cached != null) {
+            return cached.peers.size > 1
+        }
+        return mc.getChatFull(chatId)?.default_send_as != null
+    }
+
+    private fun fetchAltSendAs(altAccount: Int, chatId: Long) {
+        val key = Pair(altAccount, chatId)
+        if (!altSendAsLoading.add(key)) return
+        val altMc = MessagesController.getInstance(altAccount)
+        val altChat = altMc.getChat(chatId)
+        if (!isChatValid(altChat) || !ChatObject.isMegagroup(altChat)) {
+            altSendAsLoading.remove(key)
+            return
+        }
+        val cm = ConnectionsManager.getInstance(altAccount)
+        cm.setAppPaused(false, false)
+        val req = TLRPC.TL_channels_getSendAs()
+        req.peer = altMc.getInputPeer(-chatId)
+        cm.sendRequest(req) { response, _ ->
+            altSendAsLoading.remove(key)
+            if (response is TLRPC.TL_channels_sendAsPeers) {
+                altSendAsCache[key] = response
+                AndroidUtilities.runOnUIThread {
+                    altMc.putUsers(response.users, false)
+                    altMc.putChats(response.chats, false)
+                    NotificationCenter.getGlobalInstance().postNotificationName(
+                        NotificationCenter.pstrikezCommentRelayUpdated
+                    )
+                }
+            }
+        }
+    }
+
+    // ==================== Alt Channel Resolution & Join ====================
+
+    private fun resolveAltChannel(
         altAccount: Int,
-        discChatId: Long,
+        chatId: Long,
         origin: OriginInfo,
         callback: (Boolean, String?) -> Unit
     ) {
         val altMc = MessagesController.getInstance(altAccount)
-        val cached = altMc.getChat(discChatId)
-        if (isAltChatValid(cached)) {
+        val existing = altMc.getChat(chatId)
+        if (isChatValid(existing) && existing!!.access_hash != 0L) {
             callback(true, null)
             return
         }
 
-        val callbacks = inflightResolve.computeIfAbsent(discChatId) { ArrayList() }
-        synchronized(callbacks) {
-            val alreadyRunning = callbacks.isNotEmpty()
-            callbacks.add(callback)
-            if (alreadyRunning) return
+        val key = Pair(altAccount, chatId)
+        synchronized(inflightResolve) {
+            val list = inflightResolve[key]
+            if (list != null) {
+                list.add(callback)
+                return
+            }
+            inflightResolve[key] = mutableListOf(callback)
         }
 
         fun finish(ok: Boolean, err: String?) {
-            val list = inflightResolve.remove(discChatId) ?: return
-            val snapshot = synchronized(list) { ArrayList(list) }
+            val cbs = synchronized(inflightResolve) { inflightResolve.remove(key) } ?: return
             AndroidUtilities.runOnUIThread {
-                for (cb in snapshot) {
-                    cb(ok, err)
-                }
+                for (cb in cbs) cb(ok, err)
             }
         }
 
         val cm = ConnectionsManager.getInstance(altAccount)
         cm.setAppPaused(false, false)
 
-        fun resolveViaNetwork() {
-            fun tryViaOrigChannel(origChat: TLRPC.Chat) {
-                if (origin.origMsgId <= 0) {
-                    val fullReq = TLRPC.TL_channels_getFullChannel()
-                    fullReq.channel = altMc.getInputChannel(origChat.id)
-                    cm.sendRequest(fullReq) { resp, err ->
-                        if (resp is TLRPC.TL_messages_chatFull) {
-                            altMc.putChats(resp.chats, false)
-                            altMc.putUsers(resp.users, false)
-                            if (isAltChatValid(altMc.getChat(discChatId))) {
-                                appendLog("resolveAltChannel ok via getFullChannel chat=$discChatId")
-                                finish(true, null)
-                                return@sendRequest
-                            }
-                        }
-                        appendLog("resolveAltChannel fail via getFullChannel err=${err?.text}")
-                        finish(false, err?.text ?: "CHANNEL_PRIVATE")
+        // Step 1: check SQLite on globalQueue (never storageQueue)
+        Utilities.globalQueue.postRunnable {
+            try {
+                val fromDb = AccountInstance.getInstance(altAccount).messagesStorage.getChatSync(chatId)
+                if (isChatValid(fromDb) && fromDb!!.access_hash != 0L) {
+                    AndroidUtilities.runOnUIThread {
+                        altMc.putChat(fromDb, true)
                     }
-                    return
+                    finish(true, null)
+                    return@postRunnable
                 }
-                val req = TLRPC.TL_messages_getDiscussionMessage()
-                req.peer = altMc.getInputPeer(-origChat.id)
-                req.msg_id = origin.origMsgId
-                cm.sendRequest(req) { resp, err ->
-                    if (resp is TLRPC.TL_messages_discussionMessage) {
-                        altMc.putChats(resp.chats, false)
-                        altMc.putUsers(resp.users, false)
-                        if (isAltChatValid(altMc.getChat(discChatId))) {
-                            appendLog("resolveAltChannel ok via getDiscussionMessage chat=$discChatId")
-                            finish(true, null)
-                            return@sendRequest
-                        }
-                    }
-                    appendLog("resolveAltChannel fail via getDiscussionMessage err=${err?.text}")
-                    finish(false, err?.text ?: "MSG_ID_INVALID")
-                }
+            } catch (_: Throwable) {
             }
 
-            fun tryViaOrigUsername() {
-                if (origin.origChannelId != 0L) {
-                    val cachedOrig = altMc.getChat(origin.origChannelId)
-                    if (isAltChatValid(cachedOrig)) {
-                        tryViaOrigChannel(cachedOrig!!)
-                        return
-                    }
-                }
-                if (origin.origUsername.isEmpty()) {
-                    appendLog("resolveAltChannel fail: no public username for chat=$discChatId")
+            // Step 2: resolve by discussion username
+            fun tryResolveViaOrigChannel() {
+                if (origin.origChannelId == 0L && origin.origUsername.isEmpty()) {
                     finish(false, "CHANNEL_PRIVATE")
                     return
                 }
-                val req = TLRPC.TL_contacts_resolveUsername()
-                req.username = origin.origUsername
-                cm.sendRequest(req) { resp, err ->
-                    if (resp is TLRPC.TL_contacts_resolvedPeer) {
-                        altMc.putChats(resp.chats, false)
-                        altMc.putUsers(resp.users, false)
-                        val resolvedOrig = resp.chats.firstOrNull { it != null && (origin.origChannelId == 0L || it.id == origin.origChannelId) }
-                        if (resolvedOrig != null && isAltChatValid(resolvedOrig)) {
-                            tryViaOrigChannel(resolvedOrig)
+                fun fetchLinkedFromOrig(origChat: TLRPC.Chat) {
+                    val fullReq = TLRPC.TL_channels_getFullChannel()
+                    fullReq.channel = altMc.getInputChannel(origChat.id)
+                    cm.sendRequest(fullReq) { resp, err ->
+                        if (err != null || resp !is TLRPC.TL_messages_chatFull) {
+                            finish(false, err?.text ?: "CHANNEL_PRIVATE")
                             return@sendRequest
                         }
+                        AndroidUtilities.runOnUIThread {
+                            altMc.putChats(resp.chats, false)
+                            altMc.putUsers(resp.users, false)
+                        }
+                        val found = resp.chats.firstOrNull { it.id == chatId && it.access_hash != 0L }
+                        if (found != null) {
+                            finish(true, null)
+                        } else {
+                            finish(false, "CHANNEL_PRIVATE")
+                        }
                     }
-                    appendLog("resolveAltChannel fail via origUsername err=${err?.text}")
-                    finish(false, err?.text ?: "USERNAME_NOT_OCCUPIED")
+                }
+
+                val existingOrig = if (origin.origChannelId != 0L) altMc.getChat(origin.origChannelId) else null
+                if (isChatValid(existingOrig) && existingOrig!!.access_hash != 0L) {
+                    fetchLinkedFromOrig(existingOrig)
+                    return
+                }
+                if (origin.origUsername.isNotEmpty()) {
+                    val r = TLRPC.TL_contacts_resolveUsername()
+                    r.username = origin.origUsername
+                    cm.sendRequest(r) { resp, err ->
+                        if (err != null || resp !is TLRPC.TL_contacts_resolvedPeer) {
+                            finish(false, err?.text ?: "CHANNEL_PRIVATE")
+                            return@sendRequest
+                        }
+                        AndroidUtilities.runOnUIThread {
+                            altMc.putChats(resp.chats, false)
+                            altMc.putUsers(resp.users, false)
+                        }
+                        val resolvedOrig = resp.chats.firstOrNull { it.id == origin.origChannelId } ?: resp.chats.firstOrNull()
+                        if (resolvedOrig != null) {
+                            fetchLinkedFromOrig(resolvedOrig)
+                        } else {
+                            finish(false, "CHANNEL_PRIVATE")
+                        }
+                    }
+                } else {
+                    finish(false, "CHANNEL_PRIVATE")
                 }
             }
 
             if (origin.discUsername.isNotEmpty()) {
-                val req = TLRPC.TL_contacts_resolveUsername()
-                req.username = origin.discUsername
-                cm.sendRequest(req) { resp, _ ->
-                    if (resp is TLRPC.TL_contacts_resolvedPeer) {
-                        altMc.putChats(resp.chats, false)
-                        altMc.putUsers(resp.users, false)
-                        if (isAltChatValid(altMc.getChat(discChatId))) {
-                            appendLog("resolveAltChannel ok via discUsername chat=$discChatId")
+                val r = TLRPC.TL_contacts_resolveUsername()
+                r.username = origin.discUsername
+                cm.sendRequest(r) { resp, err ->
+                    if (err == null && resp is TLRPC.TL_contacts_resolvedPeer) {
+                        AndroidUtilities.runOnUIThread {
+                            altMc.putChats(resp.chats, false)
+                            altMc.putUsers(resp.users, false)
+                        }
+                        val found = resp.chats.firstOrNull { it.id == chatId && it.access_hash != 0L }
+                        if (found != null) {
                             finish(true, null)
                             return@sendRequest
                         }
                     }
-                    tryViaOrigUsername()
+                    tryResolveViaOrigChannel()
                 }
             } else {
-                tryViaOrigUsername()
-            }
-        }
-
-        // First check altAccount's local SQLite storage on globalQueue (NEVER on storageQueue, since getChatSync posts to storageQueue and awaits!)
-        org.telegram.messenger.Utilities.globalQueue.postRunnable {
-            val dbChat = try {
-                org.telegram.messenger.MessagesStorage.getInstance(altAccount).getChatSync(discChatId)
-            } catch (_: Throwable) {
-                null
-            }
-            if (isAltChatValid(dbChat)) {
-                altMc.putChat(dbChat, true)
-                appendLog("resolveAltChannel ok via alt SQLite chat=$discChatId")
-                finish(true, null)
-            } else {
-                resolveViaNetwork()
-            }
-        }
-    }
-
-    private fun showToast(text: String) {
-        AndroidUtilities.runOnUIThread {
-            try {
-                Toast.makeText(ApplicationLoader.applicationContext, text, Toast.LENGTH_SHORT).show()
-            } catch (_: Throwable) {
+                tryResolveViaOrigChannel()
             }
         }
     }
 
     @JvmStatic
-    fun formatError(code: String): String {
-        if (code.startsWith("SLOWMODE_WAIT_")) {
-            val secs = code.removePrefix("SLOWMODE_WAIT_")
-            return "Slowmode active, wait ${secs}s ($code)"
-        }
-        if (code.startsWith("FLOOD_WAIT_")) {
-            val secs = code.removePrefix("FLOOD_WAIT_")
-            return "Alt rate limited, wait ${secs}s ($code)"
-        }
-        return when (code) {
-            "USER_BANNED_IN_CHANNEL", "banned" -> "Alt account is banned in this group ($code)"
-            "CHAT_GUEST_SEND_FORBIDDEN", "join_to_send" -> "Join group as alt account required ($code)"
-            "INVITE_REQUEST_SENT", "join_request" -> "Group requires admin approval to join ($code)"
-            "CHANNEL_PRIVATE" -> "Private channel: join with alt account first ($code)"
-            else -> "Comment Relay error: $code"
+    fun joinAsAccount(
+        viewerAccount: Int,
+        mainChat: TLRPC.Chat,
+        targetAccount: Int,
+        topicRootId: Long,
+        onSuccess: Runnable?,
+        onError: ((String) -> Unit)?
+    ) {
+        val targetUid = UserConfig.getInstance(targetAccount).clientUserId
+        val targetName = getAccountDisplayName(targetAccount)
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
+
+        appendLog("join chat=${mainChat.id} as acc=$targetAccount uid=$targetUid")
+        resolveAltChannel(targetAccount, mainChat.id, origin) { ok, err ->
+            if (!ok) {
+                val msg = formatError(err ?: "CHANNEL_PRIVATE")
+                appendLog("join resolve failed: $msg")
+                onError?.invoke(msg)
+                return@resolveAltChannel
+            }
+            val mc = MessagesController.getInstance(targetAccount)
+            val cm = ConnectionsManager.getInstance(targetAccount)
+            cm.setAppPaused(false, false)
+            val req = TLRPC.TL_channels_joinChannel()
+            req.channel = mc.getInputChannel(mainChat.id)
+            cm.sendRequest(req) { resp, error ->
+                AndroidUtilities.runOnUIThread {
+                    if (error != null) {
+                        val code = formatError(error.text)
+                        appendLog("joinChannel error=$code")
+                        if (code == "INVITE_REQUEST_SENT") {
+                            onError?.invoke("INVITE_REQUEST_SENT")
+                        } else {
+                            onError?.invoke(LocaleController.formatString(R.string.PSZ_AccountRelayToastJoinFailed, code))
+                        }
+                    } else {
+                        if (resp is TLRPC.Updates) {
+                            mc.processUpdates(resp, false)
+                        }
+                        val c = mc.getChat(mainChat.id)
+                        if (c != null) {
+                            c.left = false
+                            c.min = false
+                        }
+                        updateConfig { it.withChatAccount(viewerUid, mainChat.id, targetUid) }
+                        altSendAsCache.remove(Pair(targetAccount, mainChat.id))
+                        fetchAltSendAs(targetAccount, mainChat.id)
+                        appendLog("joinChannel success acc=$targetAccount ($targetName)")
+                        onSuccess?.run()
+                    }
+                }
+            }
         }
     }
 
-    // ==================== Outbound Hooks ====================
+    // ==================== Merged Send-As Picker ====================
 
     @JvmStatic
-    fun tryRelaySendMessage(mainAccount: Int, params: SendMessagesHelper.SendMessageParams): Boolean {
-        val peer = params.peer
-        if (!DialogObject.isChatDialog(peer)) return false
-        val chatId = -peer
-        val mainMc = MessagesController.getInstance(mainAccount)
-        val mainChat = mainMc.getChat(chatId) ?: return false
-        val topicRootId = (params.replyToTopMsg?.id ?: params.replyToMsg?.id ?: 0).toLong()
+    fun shouldShowMergedSendAs(viewerAccount: Int, chat: TLRPC.Chat?): Boolean {
+        return isSupportedChannel(viewerAccount, chat)
+    }
 
-        if (!isTargetChannel(mainAccount, mainChat, topicRootId)) {
-            return false
-        }
-
+    @JvmStatic
+    fun buildMergedSendAsPeers(
+        viewerAccount: Int,
+        chat: TLRPC.Chat,
+        nativePeers: TLRPC.TL_channels_sendAsPeers?
+    ): MergedSendAsResult {
+        val resultObj = TLRPC.TL_channels_sendAsPeers()
+        val entries = ArrayList<MergedSendAsEntry>()
+        val seenIds = HashSet<Long>()
         val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) {
-            appendLog("sendMessage failed: alt account not logged in")
-            showToast("Comment Relay: Alt account not logged in")
+        val mainMc = MessagesController.getInstance(viewerAccount)
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        val viewerUser = UserConfig.getInstance(viewerAccount).currentUser
+
+        fun ensurePeerInMainCache(srcAccount: Int, peer: TLRPC.Peer) {
+            if (srcAccount == viewerAccount) return
+            val srcMc = MessagesController.getInstance(srcAccount)
+            when (peer) {
+                is TLRPC.TL_peerUser -> {
+                    val u = UserConfig.getInstance(srcAccount).currentUser?.takeIf { it.id == peer.user_id }
+                        ?: srcMc.getUser(peer.user_id)
+                    if (u != null) {
+                        if (mainMc.getUser(u.id) == null) mainMc.putUser(u, true)
+                        resultObj.users.add(u)
+                    }
+                }
+                is TLRPC.TL_peerChannel -> {
+                    val c = srcMc.getChat(peer.channel_id)
+                    if (c != null) {
+                        if (mainMc.getChat(c.id) == null) mainMc.putChat(c, true)
+                        resultObj.chats.add(c)
+                    }
+                }
+                is TLRPC.TL_peerChat -> {
+                    val c = srcMc.getChat(peer.chat_id)
+                    if (c != null) {
+                        if (mainMc.getChat(c.id) == null) mainMc.putChat(c, true)
+                        resultObj.chats.add(c)
+                    }
+                }
+            }
+        }
+
+        fun pushUnique(
+            srcAccount: Int,
+            peer: TLRPC.Peer,
+            accountUserId: Long,
+            isOther: Boolean,
+            premiumRequired: Boolean,
+            needsJoin: Boolean,
+            isAnonAdmin: Boolean
+        ) {
+            val did = DialogObject.getPeerDialogId(peer)
+            if (did == 0L || !seenIds.add(did)) return
+            ensurePeerInMainCache(srcAccount, peer)
+            val sap = TLRPC.TL_sendAsPeer()
+            sap.peer = peer
+            sap.premium_required = premiumRequired
+            resultObj.peers.add(sap)
+            entries.add(
+                MergedSendAsEntry(
+                    peer = peer,
+                    accountNum = srcAccount,
+                    accountUserId = accountUserId,
+                    isOtherAccount = isOther,
+                    premiumRequired = premiumRequired,
+                    needsJoin = needsJoin,
+                    isAnonymousAdmin = isAnonAdmin
+                )
+            )
+        }
+
+        // Copy native users & chats into resultObj
+        if (nativePeers != null) {
+            resultObj.users.addAll(nativePeers.users)
+            resultObj.chats.addAll(nativePeers.chats)
+        }
+
+        // 1. Viewer account entry (preserve own avatar/name even if anonymous admin!)
+        val viewerAnon = isAccountAnonymousAdmin(chat, viewerAccount)
+        val viewerNeedsJoin = ChatObject.isMegagroup(chat) && ChatObject.isNotInChat(chat) && (chat.join_to_send || chat.join_request)
+        if (viewerUid != 0L && (ChatObject.isMegagroup(chat) || ChatObject.canPost(chat))) {
+            val selfPeer = TLRPC.TL_peerUser().apply { user_id = viewerUid }
+            if (viewerUser != null) {
+                if (mainMc.getUser(viewerUid) == null) mainMc.putUser(viewerUser, true)
+                resultObj.users.add(viewerUser)
+            }
+            pushUnique(
+                srcAccount = viewerAccount,
+                peer = selfPeer,
+                accountUserId = viewerUid,
+                isOther = false,
+                premiumRequired = false,
+                needsJoin = viewerNeedsJoin,
+                isAnonAdmin = viewerAnon
+            )
+        }
+
+        // 2. Viewer's native non-group, non-self send-as channels (only when viewer can actually send / has joined)
+        if (!viewerNeedsJoin && viewerCanSend(viewerAccount, chat) && nativePeers != null && ChatObject.isMegagroup(chat)) {
+            for (sap in nativePeers.peers) {
+                val p = sap?.peer ?: continue
+                val did = DialogObject.getPeerDialogId(p)
+                if (did == viewerUid || did == -chat.id) continue
+                pushUnique(
+                    srcAccount = viewerAccount,
+                    peer = p,
+                    accountUserId = viewerUid,
+                    isOther = false,
+                    premiumRequired = sap.premium_required,
+                    needsJoin = false,
+                    isAnonAdmin = false
+                )
+            }
+        }
+
+        // 3. Other eligible logged-in accounts
+        for (otherAcc in listEligibleOtherAccounts(viewerAccount, cfg)) {
+            val otherUc = UserConfig.getInstance(otherAcc)
+            val otherUid = otherUc.clientUserId
+            val otherUser = otherUc.currentUser
+            val otherPremium = otherUser?.premium == true
+            val canSend = canAccountSendInChat(viewerAccount, otherAcc, chat)
+
+            if (canSend) {
+                val otherAnon = isAccountAnonymousAdmin(chat, otherAcc)
+                val otherPeer = TLRPC.TL_peerUser().apply { user_id = otherUid }
+                pushUnique(
+                    srcAccount = otherAcc,
+                    peer = otherPeer,
+                    accountUserId = otherUid,
+                    isOther = true,
+                    premiumRequired = false,
+                    needsJoin = false,
+                    isAnonAdmin = otherAnon
+                )
+
+                // Include other account's send-as channels (filtered by real server-side Premium)
+                if (ChatObject.isMegagroup(chat)) {
+                    val cached = altSendAsCache[Pair(otherAcc, chat.id)]
+                    if (cached == null) {
+                        fetchAltSendAs(otherAcc, chat.id)
+                    } else {
+                        for (sap in cached.peers) {
+                            val p = sap?.peer ?: continue
+                            val did = DialogObject.getPeerDialogId(p)
+                            if (did == otherUid || did == -chat.id) continue
+                            if (sap.premium_required && !otherPremium) continue
+                            pushUnique(
+                                srcAccount = otherAcc,
+                                peer = p,
+                                accountUserId = otherUid,
+                                isOther = true,
+                                premiumRequired = false,
+                                needsJoin = false,
+                                isAnonAdmin = false
+                            )
+                        }
+                    }
+                }
+            } else if (ChatObject.isMegagroup(chat) && isJoinableByOtherAccount(viewerAccount, chat, otherAcc)) {
+                // Hide non-joinable accounts in private groups; show joinable unjoined accounts with "Join group"
+                val otherPeer = TLRPC.TL_peerUser().apply { user_id = otherUid }
+                pushUnique(
+                    srcAccount = otherAcc,
+                    peer = otherPeer,
+                    accountUserId = otherUid,
+                    isOther = true,
+                    premiumRequired = false,
+                    needsJoin = true,
+                    isAnonAdmin = false
+                )
+            }
+        }
+
+        return MergedSendAsResult(resultObj, entries)
+    }
+
+    @JvmStatic
+    fun resolveSelectedSendAsPeer(
+        viewerAccount: Int,
+        chat: TLRPC.Chat,
+        merged: MergedSendAsResult?,
+        nativeDefault: TLRPC.Peer?
+    ): TLRPC.Peer? {
+        if (merged == null || merged.entries.isEmpty()) return nativeDefault
+        val targetAcc = resolveTargetAccount(viewerAccount, chat, 0L)
+        if (targetAcc >= 0) {
+            val targetUid = UserConfig.getInstance(targetAcc).clientUserId
+            val altFull = MessagesController.getInstance(targetAcc).getChatFull(chat.id)
+            val altDef = altFull?.default_send_as
+            if (altDef != null) {
+                val defDid = DialogObject.getPeerDialogId(altDef)
+                // If alt's default is -chat.id (anonymous admin), show alt's user peer in switcher
+                if (defDid != -chat.id) {
+                    val found = merged.entries.firstOrNull {
+                        it.accountNum == targetAcc && DialogObject.getPeerDialogId(it.peer) == defDid
+                    }
+                    if (found != null) return found.peer
+                }
+            }
+            val userEntry = merged.entries.firstOrNull {
+                it.accountNum == targetAcc && DialogObject.getPeerDialogId(it.peer) == targetUid
+            }
+            if (userEntry != null) return userEntry.peer
+        }
+
+        // Viewer account selected
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        if (nativeDefault != null) {
+            val defDid = DialogObject.getPeerDialogId(nativeDefault)
+            if (defDid != -chat.id) {
+                val found = merged.entries.firstOrNull {
+                    !it.isOtherAccount && DialogObject.getPeerDialogId(it.peer) == defDid
+                }
+                if (found != null) return found.peer
+            }
+        }
+        return merged.entries.firstOrNull {
+            !it.isOtherAccount && DialogObject.getPeerDialogId(it.peer) == viewerUid
+        }?.peer ?: merged.entries.first().peer
+    }
+
+    /**
+     * Returns true if handled locally (caller should NOT send TL_messages_saveDefaultSendAs on viewerAccount).
+     */
+    @JvmStatic
+    fun handleSendAsSelection(
+        viewerAccount: Int,
+        chat: TLRPC.Chat,
+        entry: MergedSendAsEntry
+    ): Boolean {
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
+        updateConfig { it.withChatAccount(viewerUid, chat.id, entry.accountUserId) }
+        appendLog("sendAs switched chat=${chat.id} acc=${entry.accountNum} uid=${entry.accountUserId} other=${entry.isOtherAccount}")
+
+        if (entry.isOtherAccount) {
+            val altAcc = entry.accountNum
+            if (supportsNativeSendAs(altAcc, chat.id)) {
+                val altMc = MessagesController.getInstance(altAcc)
+                val targetPeer = if (entry.isAnonymousAdmin && DialogObject.getPeerDialogId(entry.peer) == entry.accountUserId) {
+                    TLRPC.TL_peerChannel().apply { channel_id = chat.id }
+                } else {
+                    entry.peer
+                }
+                val req = TLRPC.TL_messages_saveDefaultSendAs()
+                req.peer = altMc.getInputPeer(-chat.id)
+                req.send_as = altMc.getInputPeer(DialogObject.getPeerDialogId(targetPeer))
+                ConnectionsManager.getInstance(altAcc).sendRequest(req) { _, _ -> }
+                altMc.getChatFull(chat.id)?.let { it.default_send_as = targetPeer }
+            }
             return true
         }
 
-        val origin = extractOrigin(mainAccount, mainChat, topicRootId)
-        if (params.replyToTopMsg != null) {
-            recordDiscussionOrigin(mainAccount, mainChat, params.replyToTopMsg)
+        // Viewer account: if anonymous admin user entry was picked, save -chat.id natively if supported
+        if (entry.isAnonymousAdmin && DialogObject.getPeerDialogId(entry.peer) == viewerUid) {
+            val mainMc = MessagesController.getInstance(viewerAccount)
+            val groupPeer = TLRPC.TL_peerChannel().apply { channel_id = chat.id }
+            val req = TLRPC.TL_messages_saveDefaultSendAs()
+            req.peer = mainMc.getInputPeer(-chat.id)
+            req.send_as = mainMc.getInputPeer(-chat.id)
+            ConnectionsManager.getInstance(viewerAccount).sendRequest(req) { _, _ -> }
+            mainMc.getChatFull(chat.id)?.let { it.default_send_as = groupPeer }
+            return true
         }
+        return false
+    }
 
-        appendLog("relay send chat=$chatId topic=$topicRootId")
-        resolveAltChannel(altAccount, chatId, origin) { ok, err ->
+    // ==================== Outbound Relay Hooks ====================
+
+    @JvmStatic
+    fun tryRelaySendMessage(viewerAccount: Int, params: SendMessagesHelper.SendMessageParams?): Boolean {
+        if (params == null) return false
+        val dialogId = params.peer
+        if (!DialogObject.isChatDialog(dialogId)) return false
+        val chatId = -dialogId
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return false
+        val topicRootId = (params.replyToTopMsg?.id ?: 0).toLong()
+        val targetAcc = resolveTargetAccount(viewerAccount, mainChat, topicRootId)
+        if (targetAcc < 0) return false
+
+        val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
+        appendLog("relay send chat=$chatId via acc=$targetAcc")
+        resolveAltChannel(targetAcc, chatId, origin) { ok, err ->
             if (!ok) {
-                showToast(formatError(err ?: "CHANNEL_PRIVATE"))
-                return@resolveAltChannel
-            }
-            val altChat = MessagesController.getInstance(altAccount).getChat(chatId)
-            if (altChat == null || !isAltChatValid(altChat)) {
-                showToast(formatError("CHANNEL_PRIVATE"))
-                return@resolveAltChannel
-            }
-            if (!ChatObject.isInChat(altChat) && altChat.join_to_send) {
-                showToast(formatError("CHAT_GUEST_SEND_FORBIDDEN"))
+                val code = formatError(err ?: "CHANNEL_PRIVATE")
+                appendLog("relay send resolve failed: $code")
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastSendFailed, code))
                 return@resolveAltChannel
             }
             try {
-                sendPreparedOnAlt(mainAccount, altAccount, params)
+                sendPreparedOnAlt(viewerAccount, targetAcc, params)
             } catch (e: Throwable) {
-                FileLog.e("CommentRelay sendMessage error", e)
+                FileLog.e("AccountRelay sendMessage error", e)
                 appendLog("sendMessage exception: ${e.javaClass.simpleName}")
-                showToast("Comment Relay send failed")
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastSendFailed, e.javaClass.simpleName))
             }
         }
         return true
     }
 
+    private fun downloadAndRun(
+        viewerAccount: Int,
+        expectedFile: File,
+        startDownload: () -> Unit,
+        onReady: (File?) -> Unit
+    ) {
+        if (expectedFile.exists() && expectedFile.length() > 0) {
+            onReady(expectedFile)
+            return
+        }
+        val expectedName = expectedFile.name
+        val nc = NotificationCenter.getInstance(viewerAccount)
+        var finished = false
+        val observer = object : NotificationCenter.NotificationCenterDelegate {
+            override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {
+                if (finished) return
+                val fileName = args.firstOrNull() as? String ?: return
+                if (fileName == expectedName || expectedFile.exists() && expectedFile.length() > 0) {
+                    finished = true
+                    nc.removeObserver(this, NotificationCenter.fileLoaded)
+                    nc.removeObserver(this, NotificationCenter.fileLoadFailed)
+                    onReady(if (id == NotificationCenter.fileLoaded && expectedFile.exists() && expectedFile.length() > 0) expectedFile else null)
+                }
+            }
+        }
+        nc.addObserver(observer, NotificationCenter.fileLoaded)
+        nc.addObserver(observer, NotificationCenter.fileLoadFailed)
+        startDownload()
+        AndroidUtilities.runOnUIThread({
+            if (!finished) {
+                finished = true
+                nc.removeObserver(observer, NotificationCenter.fileLoaded)
+                nc.removeObserver(observer, NotificationCenter.fileLoadFailed)
+                onReady(if (expectedFile.exists() && expectedFile.length() > 0) expectedFile else null)
+            }
+        }, 25000L)
+    }
+
     private fun sendPreparedOnAlt(
-        mainAccount: Int,
+        viewerAccount: Int,
         altAccount: Int,
         params: SendMessagesHelper.SendMessageParams
     ) {
@@ -719,12 +1135,23 @@ object CommentRelayController {
         val doc = params.document
         val photo = params.photo
 
-        // Case 1: Cloud sticker -> resolve fresh altAccount file_reference via getStickerSet
+        // Case 1: Cloud sticker -> prefer short_name from viewer's MediaDataController so altAccount can resolve reliably
         if (params.path == null && doc != null && MessageObject.isStickerDocument(doc)) {
-            val inputSet = MessageObject.getInputStickerSet(doc)
-            if (inputSet != null) {
+            val rawInputSet = MessageObject.getInputStickerSet(doc)
+            if (rawInputSet != null) {
+                var resolvedInputSet: TLRPC.InputStickerSet = rawInputSet
+                if (rawInputSet.short_name.isNullOrBlank() && rawInputSet.id != 0L) {
+                    val cachedSet = MediaDataController.getInstance(viewerAccount).getStickerSetById(rawInputSet.id)
+                        ?: MediaDataController.getInstance(viewerAccount).getStickerSet(rawInputSet, true)
+                    val shortName = cachedSet?.set?.short_name
+                    if (!shortName.isNullOrBlank()) {
+                        resolvedInputSet = TLRPC.TL_inputStickerSetShortName().apply {
+                            short_name = shortName
+                        }
+                    }
+                }
                 val req = TLRPC.TL_messages_getStickerSet()
-                req.stickerset = inputSet
+                req.stickerset = resolvedInputSet
                 req.hash = 0
                 ConnectionsManager.getInstance(altAccount).sendRequest(req) { response, _ ->
                     AndroidUtilities.runOnUIThread {
@@ -741,137 +1168,117 @@ object CommentRelayController {
             }
         }
 
-        // Case 2: Cloud GIF or document without local path -> copy main's cached file and upload fresh as altAccount
+        // Case 2: Cloud GIF or document without local path -> auto-download if needed, copy & re-upload as altAccount
         if (params.path == null && doc != null) {
-            val cachedFile = org.telegram.messenger.FileLoader.getInstance(mainAccount).getPathToAttach(doc, true)
-            if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0) {
-                val ext = when {
-                    MessageObject.isGifDocument(doc) -> ".mp4"
-                    else -> {
-                        val name = org.telegram.messenger.FileLoader.getDocumentFileName(doc)
-                        val dot = name?.lastIndexOf('.') ?: -1
-                        if (dot >= 0) name.substring(dot) else ".bin"
-                    }
-                }
-                val tmpDir = File(ApplicationLoader.applicationContext.cacheDir, "comment_relay_tmp")
-                tmpDir.mkdirs()
-                val tmpFile = File(tmpDir, "relay_${System.currentTimeMillis()}_${doc.id}$ext")
-                try {
-                    cachedFile.copyTo(tmpFile, overwrite = true)
-                    if (MessageObject.isGifDocument(doc)) {
-                        val info = SendMessagesHelper.SendingMediaInfo()
-                        info.path = tmpFile.absolutePath
-                        info.isVideo = true
-                        info.videoEditedInfo = org.telegram.messenger.VideoEditedInfo().apply {
-                            originalPath = tmpFile.absolutePath
-                            muted = true
+            val fileLoader = FileLoader.getInstance(viewerAccount)
+            val cachedFile = fileLoader.getPathToAttach(doc, true)
+            if (cachedFile != null) {
+                downloadAndRun(
+                    viewerAccount = viewerAccount,
+                    expectedFile = cachedFile,
+                    startDownload = {
+                        fileLoader.loadFile(doc, null, FileLoader.PRIORITY_HIGH, 0)
+                    },
+                    onReady = { readyFile ->
+                        if (readyFile == null) {
+                            altInstance.sendMessagesHelper.sendMessage(params)
+                            return@downloadAndRun
                         }
-                        info.caption = params.caption
-                        info.entities = params.entities
-                        val list = ArrayList<SendMessagesHelper.SendingMediaInfo>(1)
-                        list.add(info)
-                        SendMessagesHelper.prepareSendingMedia(
-                            altInstance,
-                            list,
-                            params.peer,
-                            params.replyToMsg,
-                            params.replyToTopMsg,
-                            params.replyToStoryItem,
-                            params.replyQuote,
-                            false,
-                            false,
-                            null,
-                            params.notify,
-                            params.scheduleDate,
-                            params.scheduleRepeatPeriod,
-                            0,
-                            false,
-                            null,
-                            params.sendMessageChatArguments,
-                            0L,
-                            params.invert_media,
-                            params.stars,
-                            0L,
-                            null
-                        )
-                        appendLog("relay re-uploaded cloud GIF via alt")
-                        return
-                    } else {
-                        SendMessagesHelper.prepareSendingDocument(
-                            altInstance,
-                            tmpFile.absolutePath,
-                            tmpFile.absolutePath,
-                            null,
-                            params.caption,
-                            doc.mime_type,
-                            params.peer,
-                            params.replyToMsg,
-                            params.replyToTopMsg,
-                            params.replyToStoryItem,
-                            params.replyQuote,
-                            null,
-                            params.notify,
-                            params.scheduleDate,
-                            null,
-                            params.sendMessageChatArguments,
-                            params.invert_media
-                        )
-                        appendLog("relay re-uploaded cloud document via alt")
-                        return
+                        val ext = when {
+                            MessageObject.isGifDocument(doc) -> ".mp4"
+                            else -> {
+                                val name = FileLoader.getDocumentFileName(doc)
+                                val dot = name?.lastIndexOf('.') ?: -1
+                                if (dot >= 0) name.substring(dot) else ".bin"
+                            }
+                        }
+                        val tmpDir = File(ApplicationLoader.applicationContext.cacheDir, "comment_relay_tmp")
+                        tmpDir.mkdirs()
+                        val tmpFile = File(tmpDir, "relay_${System.currentTimeMillis()}_${doc.id}$ext")
+                        try {
+                            readyFile.copyTo(tmpFile, overwrite = true)
+                            if (MessageObject.isGifDocument(doc)) {
+                                val info = SendMessagesHelper.SendingMediaInfo()
+                                info.path = tmpFile.absolutePath
+                                info.isVideo = true
+                                info.videoEditedInfo = org.telegram.messenger.VideoEditedInfo().apply {
+                                    originalPath = tmpFile.absolutePath
+                                    muted = true
+                                }
+                                info.caption = params.caption
+                                info.entities = params.entities
+                                val list = ArrayList<SendMessagesHelper.SendingMediaInfo>(1)
+                                list.add(info)
+                                SendMessagesHelper.prepareSendingMedia(
+                                    altInstance, list, params.peer, params.replyToMsg, params.replyToTopMsg,
+                                    params.replyToStoryItem, params.replyQuote, false, false, null,
+                                    params.notify, params.scheduleDate, params.scheduleRepeatPeriod, 0, false,
+                                    null, params.sendMessageChatArguments, 0L, params.invert_media, params.stars, 0L, null
+                                )
+                                appendLog("re-uploaded cloud GIF via acc=$altAccount")
+                            } else {
+                                SendMessagesHelper.prepareSendingDocument(
+                                    altInstance, tmpFile.absolutePath, tmpFile.absolutePath, null,
+                                    params.caption, doc.mime_type, params.peer, params.replyToMsg, params.replyToTopMsg,
+                                    params.replyToStoryItem, params.replyQuote, null, params.notify, params.scheduleDate,
+                                    null, params.sendMessageChatArguments, params.invert_media
+                                )
+                                appendLog("re-uploaded cloud document via acc=$altAccount")
+                            }
+                        } catch (e: Throwable) {
+                            FileLog.e("AccountRelay cloud doc copy failed", e)
+                            altInstance.sendMessagesHelper.sendMessage(params)
+                        }
                     }
-                } catch (e: Throwable) {
-                    FileLog.e("CommentRelay cloud doc copy failed", e)
-                }
+                )
+                return
             }
         }
 
-        // Case 3: Cloud photo without local path -> copy main's cached photo and upload fresh as altAccount
+        // Case 3: Cloud photo without local path -> auto-download if needed, copy & re-upload as altAccount
         if (params.path == null && photo != null) {
-            val bestSize = org.telegram.messenger.FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize())
-            val cachedFile = if (bestSize != null) org.telegram.messenger.FileLoader.getInstance(mainAccount).getPathToAttach(bestSize, true) else null
-            if (cachedFile != null && cachedFile.exists() && cachedFile.length() > 0) {
-                val tmpDir = File(ApplicationLoader.applicationContext.cacheDir, "comment_relay_tmp")
-                tmpDir.mkdirs()
-                val tmpFile = File(tmpDir, "relay_${System.currentTimeMillis()}_${photo.id}.jpg")
-                try {
-                    cachedFile.copyTo(tmpFile, overwrite = true)
-                    val info = SendMessagesHelper.SendingMediaInfo()
-                    info.path = tmpFile.absolutePath
-                    info.isVideo = false
-                    info.caption = params.caption
-                    info.entities = params.entities
-                    info.hasMediaSpoilers = params.hasMediaSpoilers
-                    val list = ArrayList<SendMessagesHelper.SendingMediaInfo>(1)
-                    list.add(info)
-                    SendMessagesHelper.prepareSendingMedia(
-                        altInstance,
-                        list,
-                        params.peer,
-                        params.replyToMsg,
-                        params.replyToTopMsg,
-                        params.replyToStoryItem,
-                        params.replyQuote,
-                        false,
-                        false,
-                        null,
-                        params.notify,
-                        params.scheduleDate,
-                        params.scheduleRepeatPeriod,
-                        0,
-                        false,
-                        null,
-                        params.sendMessageChatArguments,
-                        0L,
-                        params.invert_media,
-                        params.stars,
-                        0L,
-                        null
-                    )
-                    appendLog("relay re-uploaded cloud photo via alt")
-                    return
-                } catch (e: Throwable) {
-                    FileLog.e("CommentRelay cloud photo copy failed", e)
-                }
+            val bestSize = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize())
+            val fileLoader = FileLoader.getInstance(viewerAccount)
+            val cachedFile = if (bestSize != null) fileLoader.getPathToAttach(bestSize, true) else null
+            if (bestSize != null && cachedFile != null) {
+                downloadAndRun(
+                    viewerAccount = viewerAccount,
+                    expectedFile = cachedFile,
+                    startDownload = {
+                        fileLoader.loadFile(ImageLocation.getForPhoto(bestSize, photo), null, "jpg", FileLoader.PRIORITY_HIGH, 0)
+                    },
+                    onReady = { readyFile ->
+                        if (readyFile == null) {
+                            altInstance.sendMessagesHelper.sendMessage(params)
+                            return@downloadAndRun
+                        }
+                        val tmpDir = File(ApplicationLoader.applicationContext.cacheDir, "comment_relay_tmp")
+                        tmpDir.mkdirs()
+                        val tmpFile = File(tmpDir, "relay_${System.currentTimeMillis()}_${photo.id}.jpg")
+                        try {
+                            readyFile.copyTo(tmpFile, overwrite = true)
+                            val info = SendMessagesHelper.SendingMediaInfo()
+                            info.path = tmpFile.absolutePath
+                            info.isVideo = false
+                            info.caption = params.caption
+                            info.entities = params.entities
+                            info.hasMediaSpoilers = params.hasMediaSpoilers
+                            val list = ArrayList<SendMessagesHelper.SendingMediaInfo>(1)
+                            list.add(info)
+                            SendMessagesHelper.prepareSendingMedia(
+                                altInstance, list, params.peer, params.replyToMsg, params.replyToTopMsg,
+                                params.replyToStoryItem, params.replyQuote, false, false, null,
+                                params.notify, params.scheduleDate, params.scheduleRepeatPeriod, 0, false,
+                                null, params.sendMessageChatArguments, 0L, params.invert_media, params.stars, 0L, null
+                            )
+                            appendLog("re-uploaded cloud photo via acc=$altAccount")
+                        } catch (e: Throwable) {
+                            FileLog.e("AccountRelay cloud photo copy failed", e)
+                            altInstance.sendMessagesHelper.sendMessage(params)
+                        }
+                    }
+                )
+                return
             }
         }
 
@@ -880,30 +1287,24 @@ object CommentRelayController {
     }
 
     @JvmStatic
-    fun tryRelayEditMessage(mainAccount: Int, messageObject: MessageObject?): Boolean {
+    fun tryRelayEditMessage(viewerAccount: Int, messageObject: MessageObject?): Boolean {
         if (messageObject == null) return false
         val dialogId = messageObject.dialogId
         if (!DialogObject.isChatDialog(dialogId)) return false
         val chatId = -dialogId
-        val mainChat = MessagesController.getInstance(mainAccount).getChat(chatId) ?: return false
-        if (!isRelayedMessage(mainAccount, messageObject)) return false
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return false
+        val senderAcc = resolveRelayedSenderAccount(viewerAccount, messageObject)
+        if (senderAcc < 0) return false
 
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) {
-            showToast("Comment Relay: Alt account not logged in")
-            return true
-        }
-
-        val origin = extractOrigin(mainAccount, mainChat, 0L)
-        appendLog("relay edit chat=$chatId msg=${messageObject.id}")
-        resolveAltChannel(altAccount, chatId, origin) { ok, err ->
+        val origin = extractOrigin(viewerAccount, mainChat, 0L)
+        appendLog("relay edit chat=$chatId msg=${messageObject.id} via acc=$senderAcc")
+        resolveAltChannel(senderAcc, chatId, origin) { ok, err ->
             if (!ok) {
-                showToast(formatError(err ?: "CHANNEL_PRIVATE"))
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastEditFailed, formatError(err)))
                 return@resolveAltChannel
             }
             val req = TLRPC.TL_messages_editMessage()
-            req.peer = MessagesController.getInstance(altAccount).getInputPeer(dialogId)
+            req.peer = MessagesController.getInstance(senderAcc).getInputPeer(dialogId)
             req.id = messageObject.id
             if (messageObject.messageOwner.message != null) {
                 req.flags = req.flags or 2048
@@ -913,66 +1314,60 @@ object CommentRelayController {
                 req.flags = req.flags or 8
                 req.entities = messageObject.messageOwner.entities
             }
-            ConnectionsManager.getInstance(altAccount).sendRequest(req) { resp, error ->
-                if (error != null) {
-                    appendLog("editMessage error=${error.text}")
-                    showToast(formatError(error.text))
-                } else if (resp is TLRPC.Updates) {
-                    MessagesController.getInstance(altAccount).processUpdates(resp, false)
+            if (messageObject.messageOwner.media is TLRPC.TL_messageMediaEmpty) {
+                req.no_webpage = true
+            }
+            ConnectionsManager.getInstance(senderAcc).sendRequest(req) { resp, error ->
+                AndroidUtilities.runOnUIThread {
+                    if (error != null) {
+                        appendLog("editMessage error=${error.text}")
+                        showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastEditFailed, formatError(error.text)))
+                    } else if (resp is TLRPC.Updates) {
+                        MessagesController.getInstance(senderAcc).processUpdates(resp, false)
+                    }
                 }
             }
         }
         return true
     }
 
-    /**
-     * Splits out alt-relayed message IDs and deletes them via altAccount.
-     * Returns null if nothing was intercepted, or the remaining IDs for mainAccount to delete.
-     */
     @JvmStatic
-    fun tryRelayDeleteMessages(
-        mainAccount: Int,
-        dialogId: Long,
-        messages: ArrayList<Int>?
-    ): ArrayList<Int>? {
-        if (messages == null || messages.isEmpty() || !DialogObject.isChatDialog(dialogId)) return null
-        if (!isMainAccount(mainAccount)) return null
+    fun tryRelayDeleteMessages(viewerAccount: Int, dialogId: Long, msgIds: ArrayList<Int>?): ArrayList<Int>? {
+        if (msgIds == null || msgIds.isEmpty()) return msgIds
+        if (!DialogObject.isChatDialog(dialogId)) return msgIds
         val chatId = -dialogId
-        val mainChat = MessagesController.getInstance(mainAccount).getChat(chatId) ?: return null
-        if (!isCommentDiscussion(mainAccount, mainChat, 0L)) return null
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return msgIds
+        if (!isSupportedChannel(viewerAccount, mainChat)) return msgIds
 
-        val altIds = ArrayList<Int>()
+        val byAccount = LinkedHashMap<Int, ArrayList<Int>>()
         val remaining = ArrayList<Int>()
-        for (mid in messages) {
-            if (mid > 0 && relayedMsgs.contains(Pair(dialogId, mid))) {
-                altIds.add(mid)
+        for (id in msgIds) {
+            val senderUid = relayedMsgSenders[Pair(dialogId, id)]
+            val senderAcc = if (senderUid != null) findAccountNumByUserId(senderUid) else -1
+            if (senderAcc >= 0 && senderAcc != viewerAccount) {
+                byAccount.getOrPut(senderAcc) { ArrayList() }.add(id)
             } else {
-                remaining.add(mid)
+                remaining.add(id)
             }
         }
-        if (altIds.isEmpty()) return null
+        if (byAccount.isEmpty()) return msgIds
 
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) {
-            showToast("Comment Relay: Alt account not logged in")
-            return remaining
-        }
-
-        val origin = extractOrigin(mainAccount, mainChat, 0L)
-        appendLog("relay delete chat=$chatId count=${altIds.size}")
-        resolveAltChannel(altAccount, chatId, origin) { ok, err ->
-            if (!ok) {
-                showToast(formatError(err ?: "CHANNEL_PRIVATE"))
-                return@resolveAltChannel
-            }
-            val req = TLRPC.TL_channels_deleteMessages()
-            req.channel = MessagesController.getInstance(altAccount).getInputChannel(chatId)
-            req.id.addAll(altIds)
-            ConnectionsManager.getInstance(altAccount).sendRequest(req) { _, error ->
-                if (error != null) {
-                    appendLog("deleteMessages error=${error.text}")
-                    showToast(formatError(error.text))
+        val origin = extractOrigin(viewerAccount, mainChat, 0L)
+        for ((senderAcc, idsToDelete) in byAccount) {
+            appendLog("relay delete chat=$chatId count=${idsToDelete.size} via acc=$senderAcc")
+            resolveAltChannel(senderAcc, chatId, origin) { ok, err ->
+                if (!ok) {
+                    showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastDeleteFailed, formatError(err)))
+                    return@resolveAltChannel
+                }
+                val req = TLRPC.TL_channels_deleteMessages()
+                req.channel = MessagesController.getInstance(senderAcc).getInputChannel(chatId)
+                req.id.addAll(idsToDelete)
+                ConnectionsManager.getInstance(senderAcc).sendRequest(req) { _, error ->
+                    if (error != null) {
+                        appendLog("deleteMessages error=${error.text}")
+                        showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastDeleteFailed, formatError(error.text)))
+                    }
                 }
             }
         }
@@ -981,7 +1376,7 @@ object CommentRelayController {
 
     @JvmStatic
     fun tryRelayReaction(
-        mainAccount: Int,
+        viewerAccount: Int,
         messageObject: MessageObject?,
         req: TLRPC.TL_messages_sendReaction,
         callback: Runnable?
@@ -990,27 +1385,19 @@ object CommentRelayController {
         val dialogId = messageObject.dialogId
         if (!DialogObject.isChatDialog(dialogId)) return false
         val chatId = -dialogId
-        val mainChat = MessagesController.getInstance(mainAccount).getChat(chatId) ?: return false
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return false
         val topicRootId = (messageObject.messageOwner?.reply_to?.reply_to_top_id ?: 0).toLong()
-        if (!isTargetChannel(mainAccount, mainChat, topicRootId)) return false
+        val targetAcc = resolveTargetAccount(viewerAccount, mainChat, topicRootId)
+        if (targetAcc < 0) return false
 
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        if (altAccount < 0) {
-            showToast("Comment Relay: Alt account not logged in")
-            return true
-        }
-
-        val origin = extractOrigin(mainAccount, mainChat, topicRootId)
+        val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
         val reactionKey = Pair(dialogId, req.msg_id)
         val prevReactions = altReactions[reactionKey]
-        val chosenSnapshot = ArrayList<TLRPC.Reaction>(req.reaction)
-        altReactions[reactionKey] = chosenSnapshot
+        altReactions[reactionKey] = ArrayList(req.reaction)
 
-        // Optimistically highlight chosen reaction in main UI right away
-        applyAltReactions(mainAccount, messageObject)
+        applyAltReactions(viewerAccount, messageObject)
         if (messageObject.messageOwner?.reactions != null) {
-            NotificationCenter.getInstance(mainAccount).postNotificationName(
+            NotificationCenter.getInstance(viewerAccount).postNotificationName(
                 NotificationCenter.didUpdateReactions,
                 dialogId,
                 req.msg_id,
@@ -1018,28 +1405,28 @@ object CommentRelayController {
             )
         }
 
-        appendLog("relay reaction chat=$chatId msg=${req.msg_id}")
-        resolveAltChannel(altAccount, chatId, origin) { ok, err ->
+        appendLog("relay reaction chat=$chatId msg=${req.msg_id} via acc=$targetAcc")
+        resolveAltChannel(targetAcc, chatId, origin) { ok, err ->
             if (!ok) {
                 if (prevReactions != null) altReactions[reactionKey] = prevReactions else altReactions.remove(reactionKey)
-                showToast(formatError(err ?: "CHANNEL_PRIVATE"))
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastReactionFailed, formatError(err)))
                 return@resolveAltChannel
             }
             val altReq = TLRPC.TL_messages_sendReaction()
             altReq.flags = req.flags
             altReq.big = req.big
             altReq.add_to_recent = req.add_to_recent
-            altReq.peer = MessagesController.getInstance(altAccount).getInputPeer(dialogId)
+            altReq.peer = MessagesController.getInstance(targetAcc).getInputPeer(dialogId)
             altReq.msg_id = req.msg_id
             altReq.reaction.addAll(req.reaction)
-            ConnectionsManager.getInstance(altAccount).sendRequest(altReq) { resp, error ->
+            ConnectionsManager.getInstance(targetAcc).sendRequest(altReq) { resp, error ->
                 AndroidUtilities.runOnUIThread {
                     if (error != null) {
                         if (prevReactions != null) altReactions[reactionKey] = prevReactions else altReactions.remove(reactionKey)
                         appendLog("sendReaction error=${error.text}")
-                        showToast(formatError(error.text))
+                        showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastReactionFailed, formatError(error.text)))
                     } else if (resp is TLRPC.Updates) {
-                        MessagesController.getInstance(altAccount).processUpdates(resp, false)
+                        MessagesController.getInstance(targetAcc).processUpdates(resp, false)
                     }
                     callback?.run()
                 }
@@ -1049,38 +1436,87 @@ object CommentRelayController {
     }
 
     @JvmStatic
-    fun getReactionRelayAccount(mainAccount: Int, msg: MessageObject?): Int {
+    fun tryRelayBotCallback(
+        viewerAccount: Int,
+        messageObject: MessageObject?,
+        req: TLRPC.TL_messages_getBotCallbackAnswer,
+        delegate: RequestDelegate
+    ): Boolean {
+        if (messageObject == null) return false
+        val dialogId = messageObject.dialogId
+        if (!DialogObject.isChatDialog(dialogId)) return false
+        val chatId = -dialogId
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return false
+        val topicRootId = (messageObject.messageOwner?.reply_to?.reply_to_top_id ?: 0).toLong()
+        val targetAcc = resolveTargetAccount(viewerAccount, mainChat, topicRootId)
+        if (targetAcc < 0) return false
+
+        val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
+        appendLog("relay bot callback chat=$chatId msg=${req.msg_id} via acc=$targetAcc")
+        resolveAltChannel(targetAcc, chatId, origin) { ok, err ->
+            if (!ok) {
+                val code = formatError(err ?: "CHANNEL_PRIVATE")
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastCallbackFailed, code))
+                val tlErr = TLRPC.TL_error().apply {
+                    this.code = 400
+                    text = code
+                }
+                delegate.run(null, tlErr)
+                return@resolveAltChannel
+            }
+            val altReq = TLRPC.TL_messages_getBotCallbackAnswer()
+            altReq.flags = req.flags
+            altReq.game = req.game
+            altReq.peer = MessagesController.getInstance(targetAcc).getInputPeer(dialogId)
+            altReq.msg_id = req.msg_id
+            altReq.data = req.data
+            altReq.password = req.password
+            ConnectionsManager.getInstance(targetAcc).sendRequest(
+                altReq,
+                delegate,
+                ConnectionsManager.RequestFlagFailOnServerErrors
+            )
+        }
+        return true
+    }
+
+    @JvmStatic
+    fun getReactionRelayAccount(viewerAccount: Int, msg: MessageObject?): Int {
         if (msg == null) return -1
         val dialogId = msg.dialogId
         if (!DialogObject.isChatDialog(dialogId)) return -1
         val chatId = -dialogId
-        val mainChat = MessagesController.getInstance(mainAccount).getChat(chatId) ?: return -1
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return -1
         val topicRootId = (msg.messageOwner?.reply_to?.reply_to_top_id ?: 0).toLong()
-        if (!isTargetChannel(mainAccount, mainChat, topicRootId)) return -1
-        return findAccountNumByUserId(getConfig().altUserId)
+        return resolveTargetAccount(viewerAccount, mainChat, topicRootId)
     }
 
     @JvmStatic
-    fun getReactionRelayPeer(mainAccount: Int, msg: MessageObject?): TLRPC.Peer? {
-        val altAccount = getReactionRelayAccount(mainAccount, msg)
-        if (altAccount < 0 || msg == null) return null
-        val peer = MessagesController.getInstance(altAccount).getSendAsSelectedPeer(msg.dialogId)
-        if (peer is TLRPC.TL_peerUser) {
-            val mainMc = MessagesController.getInstance(mainAccount)
-            if (mainMc.getUser(peer.user_id) == null) {
-                val altUser = UserConfig.getInstance(altAccount).currentUser
-                    ?: MessagesController.getInstance(altAccount).getUser(peer.user_id)
-                if (altUser != null) {
-                    mainMc.putUser(altUser, true)
+    fun getReactionRelayPeer(viewerAccount: Int, msg: MessageObject?): TLRPC.Peer? {
+        val targetAcc = getReactionRelayAccount(viewerAccount, msg)
+        if (targetAcc < 0 || msg == null) return null
+        val peer = if (supportsNativeSendAs(targetAcc, -msg.dialogId)) {
+            MessagesController.getInstance(targetAcc).getSendAsSelectedPeer(msg.dialogId)
+        } else {
+            TLRPC.TL_peerUser().apply { user_id = UserConfig.getInstance(targetAcc).clientUserId }
+        }
+        val mainMc = MessagesController.getInstance(viewerAccount)
+        when (peer) {
+            is TLRPC.TL_peerUser -> {
+                if (mainMc.getUser(peer.user_id) == null) {
+                    val u = UserConfig.getInstance(targetAcc).currentUser
+                        ?: MessagesController.getInstance(targetAcc).getUser(peer.user_id)
+                    if (u != null) mainMc.putUser(u, true)
                 }
             }
-        } else if (peer is TLRPC.TL_peerChannel || peer is TLRPC.TL_peerChat) {
-            val peerChatId = if (peer is TLRPC.TL_peerChannel) peer.channel_id else peer.chat_id
-            val mainMc = MessagesController.getInstance(mainAccount)
-            if (mainMc.getChat(peerChatId) == null) {
-                val altChat = MessagesController.getInstance(altAccount).getChat(peerChatId)
-                if (altChat != null) {
-                    mainMc.putChat(altChat, true)
+            is TLRPC.TL_peerChannel -> {
+                if (mainMc.getChat(peer.channel_id) == null) {
+                    MessagesController.getInstance(targetAcc).getChat(peer.channel_id)?.let { mainMc.putChat(it, true) }
+                }
+            }
+            is TLRPC.TL_peerChat -> {
+                if (mainMc.getChat(peer.chat_id) == null) {
+                    MessagesController.getInstance(targetAcc).getChat(peer.chat_id)?.let { mainMc.putChat(it, true) }
                 }
             }
         }
@@ -1090,24 +1526,20 @@ object CommentRelayController {
     private fun reactionsEqual(a: TLRPC.Reaction?, b: TLRPC.Reaction?): Boolean {
         if (a === b) return true
         if (a == null || b == null) return false
-        if (a is TLRPC.TL_reactionEmoji && b is TLRPC.TL_reactionEmoji) {
-            return a.emoticon == b.emoticon
-        }
-        if (a is TLRPC.TL_reactionCustomEmoji && b is TLRPC.TL_reactionCustomEmoji) {
-            return a.document_id == b.document_id
-        }
+        if (a is TLRPC.TL_reactionEmoji && b is TLRPC.TL_reactionEmoji) return a.emoticon == b.emoticon
+        if (a is TLRPC.TL_reactionCustomEmoji && b is TLRPC.TL_reactionCustomEmoji) return a.document_id == b.document_id
         return false
     }
 
-    /**
-     * Re-applies alt account's chosen reaction highlights onto main account's MessageObject
-     * so server updates don't clear the highlighted state in relayed comment threads.
-     */
     @JvmStatic
-    fun applyAltReactions(mainAccount: Int, msg: MessageObject?) {
+    fun applyAltReactions(viewerAccount: Int, msg: MessageObject?) {
         if (msg == null || msg.messageOwner == null) return
-        if (!isMainAccount(mainAccount)) return
         val chosenList = altReactions[Pair(msg.dialogId, msg.id)] ?: return
+        val dialogId = msg.dialogId
+        if (!DialogObject.isChatDialog(dialogId)) return
+        val chat = MessagesController.getInstance(viewerAccount).getChat(-dialogId) ?: return
+        val topicRootId = (msg.messageOwner?.reply_to?.reply_to_top_id ?: 0).toLong()
+        if (resolveTargetAccount(viewerAccount, chat, topicRootId) < 0) return
 
         var reactions = msg.messageOwner.reactions
         if (reactions == null) {
@@ -1146,254 +1578,105 @@ object CommentRelayController {
     }
 
     @JvmStatic
-    fun shouldSuppressTyping(mainAccount: Int, dialogId: Long, topicRootId: Long): Boolean {
+    fun shouldSuppressTyping(viewerAccount: Int, dialogId: Long, topicRootId: Long): Boolean {
         if (!DialogObject.isChatDialog(dialogId)) return false
-        val chat = MessagesController.getInstance(mainAccount).getChat(-dialogId) ?: return false
-        return shouldBypassJoinToSend(mainAccount, chat, topicRootId)
+        val chat = MessagesController.getInstance(viewerAccount).getChat(-dialogId) ?: return false
+        return shouldBypassJoinToSend(viewerAccount, chat, topicRootId)
     }
 
-    // ==================== Inbound & Bubble Rendering ====================
+    // ==================== Inbound, Rendering & Read Receipts ====================
 
-    @JvmStatic
-    fun checkAndTrackRelayedMessage(accountNum: Int, msg: MessageObject?): Boolean {
-        if (msg == null || msg.messageOwner == null) return false
+    private fun resolveRelayedSenderAccount(viewerAccount: Int, msg: MessageObject?): Int {
+        if (msg == null || msg.messageOwner == null) return -1
         val cfg = getConfig()
-        if (!cfg.enabled || cfg.mainUserId == 0L || cfg.altUserId == 0L || cfg.mainUserId == cfg.altUserId) {
-            return false
-        }
-        if (UserConfig.getInstance(accountNum).clientUserId != cfg.mainUserId) return false
+        if (!cfg.enabled) return -1
+        val viewerUid = UserConfig.getInstance(viewerAccount).clientUserId
         val dialogId = msg.dialogId
-        if (!DialogObject.isChatDialog(dialogId)) return false
+        if (!DialogObject.isChatDialog(dialogId)) return -1
+        val chat = MessagesController.getInstance(viewerAccount).getChat(-dialogId) ?: return -1
+        if (!isSupportedChannel(viewerAccount, chat)) return -1
+
+        val trackedUid = relayedMsgSenders[Pair(dialogId, msg.id)]
+        if (trackedUid != null && trackedUid != viewerUid) {
+            val acc = findAccountNumByUserId(trackedUid)
+            if (acc >= 0 && isAccountEligible(acc, cfg)) return acc
+        }
+
         val fromId = msg.fromChatId
-        if (fromId != cfg.altUserId) return false
-        val chat = MessagesController.getInstance(accountNum).getChat(-dialogId)
-        if (!isCommentDiscussion(accountNum, chat, 0L)) return false
-
-        relayedMsgs.add(Pair(dialogId, msg.id))
-        return true
+        if (fromId > 0L && fromId != viewerUid) {
+            val acc = findAccountNumByUserId(fromId)
+            if (acc >= 0 && isAccountEligible(acc, cfg)) {
+                relayedMsgSenders[Pair(dialogId, msg.id)] = fromId
+                return acc
+            }
+        }
+        return -1
     }
 
     @JvmStatic
-    fun isRelayedMessage(accountNum: Int, msg: MessageObject?): Boolean {
-        if (msg == null || msg.messageOwner == null) return false
-        if (!isMainAccount(accountNum)) return false
-        if (relayedMsgs.contains(Pair(msg.dialogId, msg.id))) return true
-        return checkAndTrackRelayedMessage(accountNum, msg)
+    fun isRelayedMessage(viewerAccount: Int, msg: MessageObject?): Boolean {
+        return resolveRelayedSenderAccount(viewerAccount, msg) >= 0
     }
 
     @JvmStatic
-    fun shouldRightAlign(accountNum: Int, msg: MessageObject?, isCommentsContext: Boolean): Boolean {
-        if (!isRelayedMessage(accountNum, msg)) return false
-        return isCommentsContext || !getConfig().onlyRightInComments
+    fun shouldRightAlign(viewerAccount: Int, msg: MessageObject?): Boolean {
+        return getConfig().rightAlignRelayed && isRelayedMessage(viewerAccount, msg)
     }
 
     @JvmStatic
-    fun shouldShowAltName(accountNum: Int, msg: MessageObject?): Boolean {
-        return isRelayedMessage(accountNum, msg) && getConfig().showAltNameInBubble
-    }
-
-    // ==================== Merged Send-As Picker ====================
-
-    @JvmStatic
-    fun shouldShowMergedSendAs(accountNum: Int, chat: TLRPC.Chat?): Boolean {
-        if (chat == null || !isMainAccount(accountNum)) return false
+    fun shouldShowAltName(viewerAccount: Int, msg: MessageObject?): Boolean {
         val cfg = getConfig()
-        if (findAccountNumByUserId(cfg.altUserId) < 0) return false
-        return isCommentDiscussion(accountNum, chat, 0L)
-    }
-
-    @JvmStatic
-    fun buildMergedSendAsPeers(
-        mainAccount: Int,
-        chat: TLRPC.Chat,
-        nativePeers: TLRPC.TL_channels_sendAsPeers?
-    ): MergedSendAsResult {
-        val resultObj = TLRPC.TL_channels_sendAsPeers()
-        val entries = ArrayList<MergedSendAsEntry>()
-        val altPeerIds = HashSet<Long>()
-        val seenPeerIds = HashSet<Long>()
-
-        val mainMc = MessagesController.getInstance(mainAccount)
-        val mainUser = UserConfig.getInstance(mainAccount).currentUser
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        val altMc = if (altAccount >= 0) MessagesController.getInstance(altAccount) else null
-        val altUser = if (altAccount >= 0) UserConfig.getInstance(altAccount).currentUser else null
-
-        fun peerToDialogId(p: TLRPC.Peer): Long = DialogObject.getPeerDialogId(p)
-
-        fun pushUnique(peer: TLRPC.Peer, isAlt: Boolean, premiumRequired: Boolean) {
-            val pid = peerToDialogId(peer)
-            if (pid == 0L || !seenPeerIds.add(pid)) return
-            val sap = TLRPC.TL_sendAsPeer()
-            sap.peer = peer
-            sap.premium_required = premiumRequired
-            resultObj.peers.add(sap)
-            entries.add(MergedSendAsEntry(peer, isAlt, premiumRequired))
-            if (isAlt) {
-                altPeerIds.add(pid)
-            }
-        }
-
-        // Copy native users/chats first
-        if (nativePeers != null) {
-            resultObj.users.addAll(nativePeers.users)
-            resultObj.chats.addAll(nativePeers.chats)
-        }
-        if (mainUser != null) {
-            resultObj.users.add(mainUser)
-        }
-        resultObj.chats.add(chat)
-
-        // 1. Main account send-as identities first
-        if (mainCanSend(chat)) {
-            val mainAnon = chat.admin_rights != null && chat.admin_rights.anonymous
-            val beforeMain = entries.size
-            if (nativePeers != null) {
-                for (sap in nativePeers.peers) {
-                    val p = sap.peer ?: continue
-                    val pid = peerToDialogId(p)
-                    if (mainAnon && mainUser != null && pid == mainUser.id) {
-                        continue
-                    }
-                    pushUnique(p, isAlt = false, premiumRequired = sap.premium_required)
-                }
-            }
-            if (entries.size == beforeMain) {
-                val fallbackPeer: TLRPC.Peer = if (mainAnon) {
-                    TLRPC.TL_peerChannel().apply { channel_id = chat.id }
-                } else {
-                    TLRPC.TL_peerUser().apply { user_id = cfg.mainUserId }
-                }
-                pushUnique(fallbackPeer, isAlt = false, premiumRequired = false)
-            }
-        }
-
-        // 2. Alt account send-as identities (deduplicated by peerId, real premium check)
-        if (altAccount >= 0 && altMc != null && altUser != null) {
-            resultObj.users.add(altUser)
-            // Also register altUser in mainMc so avatar/name rendering works seamlessly
-            mainMc.putUser(altUser, true)
-
-            val altChat = altMc.getChat(chat.id)
-            if (!isAltChatValid(altChat)) {
-                val origin = extractOrigin(mainAccount, chat, 0L)
-                resolveAltChannel(altAccount, chat.id, origin) { ok, _ ->
-                    if (ok) {
-                        NotificationCenter.getGlobalInstance().postNotificationName(
-                            NotificationCenter.pstrikezCommentRelayUpdated
-                        )
-                        fetchAltSendAs(altAccount, chat.id)
-                    }
-                }
-            } else if (!altSendAsCache.containsKey(chat.id)) {
-                fetchAltSendAs(altAccount, chat.id)
-            }
-
-            val altNative = altSendAsCache[chat.id] ?: altMc.getSendAsPeers(-chat.id)
-            val altAnon = (altChat != null && altChat.admin_rights != null && altChat.admin_rights.anonymous) ||
-                (altNative != null && altNative.peers.any { it.peer is TLRPC.TL_peerChannel && it.peer.channel_id == chat.id })
-            val altHasRealPremium = hasRealPremium(altAccount)
-
-            if (altNative != null) {
-                resultObj.users.addAll(altNative.users)
-                resultObj.chats.addAll(altNative.chats)
-                for (u in altNative.users) mainMc.putUser(u, true)
-                for (c in altNative.chats) mainMc.putChat(c, true)
-
-                for (sap in altNative.peers) {
-                    val p = sap.peer ?: continue
-                    val pid = peerToDialogId(p)
-                    if (altAnon && pid == altUser.id) continue
-                    if (sap.premium_required && !altHasRealPremium) continue
-                    pushUnique(p, isAlt = true, premiumRequired = false)
-                }
-            } else if (altChat != null && !altAnon) {
-                val altSelfPeer = TLRPC.TL_peerUser().apply { user_id = altUser.id }
-                pushUnique(altSelfPeer, isAlt = true, premiumRequired = false)
-            }
-        }
-
-        return MergedSendAsResult(resultObj, altPeerIds, entries)
-    }
-
-    @JvmStatic
-    fun resolveSelectedSendAsPeer(
-        mainAccount: Int,
-        chat: TLRPC.Chat,
-        merged: MergedSendAsResult,
-        nativeDefault: TLRPC.Peer?
-    ): TLRPC.Peer? {
-        val entries = merged.entries
-        if (entries.isEmpty()) return nativeDefault
-
-        val cfg = getConfig()
-        val altAccount = findAccountNumByUserId(cfg.altUserId)
-        val useAlt = isTargetChannel(mainAccount, chat, 0L)
-
-        val preferredId: Long = if (useAlt && altAccount >= 0) {
-            val altDefault = MessagesController.getInstance(altAccount).getChatFull(chat.id)?.default_send_as
-            if (altDefault != null) DialogObject.getPeerDialogId(altDefault) else cfg.altUserId
-        } else {
-            if (nativeDefault != null) DialogObject.getPeerDialogId(nativeDefault) else cfg.mainUserId
-        }
-
-        // Exact match in merged list
-        for (e in entries) {
-            if (DialogObject.getPeerDialogId(e.peer) == preferredId && e.isAlt == useAlt) {
-                return e.peer
-            }
-        }
-        // Any match by peerId
-        for (e in entries) {
-            if (DialogObject.getPeerDialogId(e.peer) == preferredId) {
-                return e.peer
-            }
-        }
-        // Any entry matching desired side (alt vs main)
-        for (e in entries) {
-            if (e.isAlt == useAlt) {
-                return e.peer
-            }
-        }
-        return entries.first().peer
+        return cfg.rightAlignRelayed && cfg.showAltNameInBubble && isRelayedMessage(viewerAccount, msg)
     }
 
     /**
-     * Persists chatMode[chat.id] and calls saveDefaultSendAs on the appropriate account.
-     * Returns true if alt peer was chosen (caller should NOT send alt peer to main account).
+     * Reflects actual sender account's outbox read status on relayed messages so ✓✓ ticks stay accurate.
+     * Returns null if this is not a relayed message (caller falls back to default messageOwner.unread).
      */
     @JvmStatic
-    fun handleSendAsSelection(
-        mainAccount: Int,
-        chat: TLRPC.Chat,
-        chosenPeer: TLRPC.Peer,
-        isAltPeer: Boolean
-    ): Boolean {
-        val nextMode = LinkedHashMap(getConfig().chatMode)
-        nextMode[chat.id] = isAltPeer
-        updateConfig { it.copy(chatMode = nextMode) }
-        appendLog("sendAs switched chat=${chat.id} mode=${if (isAltPeer) "alt" else "main"}")
-
-        if (isAltPeer) {
-            val altAccount = findAccountNumByUserId(getConfig().altUserId)
-            if (altAccount >= 0) {
-                val altMc = MessagesController.getInstance(altAccount)
-                val origin = extractOrigin(mainAccount, chat, 0L)
-                resolveAltChannel(altAccount, chat.id, origin) { ok, _ ->
-                    if (!ok) return@resolveAltChannel
-                    val req = TLRPC.TL_messages_saveDefaultSendAs()
-                    req.peer = altMc.getInputPeer(-chat.id)
-                    req.send_as = altMc.getInputPeer(DialogObject.getPeerDialogId(chosenPeer))
-                    ConnectionsManager.getInstance(altAccount).sendRequest(req) { _, _ -> }
-                    val altFull = altMc.getChatFull(chat.id)
-                    if (altFull != null) {
-                        altFull.default_send_as = chosenPeer
-                    }
-                }
-            }
-            return true
+    fun isRelayedMessageUnread(viewerAccount: Int, msg: MessageObject?): Boolean? {
+        if (msg == null || msg.messageOwner == null) return null
+        val senderAcc = resolveRelayedSenderAccount(viewerAccount, msg)
+        if (senderAcc < 0) return null
+        val dialogId = msg.dialogId
+        val outboxMax = MessagesController.getInstance(senderAcc).dialogs_read_outbox_max.get(dialogId)
+        if (outboxMax != null && outboxMax > 0) {
+            return msg.id > outboxMax
         }
-        return false
+        return null
+    }
+
+    /**
+     * Called when an account receives TL_updateReadChannelOutbox / TL_updateReadHistoryOutbox
+     * so other accounts viewing the same chat immediately refresh ✓✓ ticks on relayed messages.
+     */
+    @JvmStatic
+    fun notifyAltOutboxRead(senderAccount: Int, dialogId: Long, maxId: Int) {
+        val cfg = getConfig()
+        if (!cfg.enabled || !DialogObject.isChatDialog(dialogId)) return
+        val senderUid = UserConfig.getInstance(senderAccount).clientUserId
+        if (senderUid == 0L || cfg.excludedUserIds.contains(senderUid)) return
+        AndroidUtilities.runOnUIThread {
+            val outbox = org.telegram.messenger.support.LongSparseIntArray(1)
+            outbox.put(dialogId, maxId)
+            for (acc in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+                if (acc == senderAccount || !UserConfig.getInstance(acc).isClientActivated) continue
+                NotificationCenter.getInstance(acc).postNotificationName(
+                    NotificationCenter.messagesRead,
+                    null,
+                    outbox
+                )
+            }
+        }
+    }
+
+    /**
+     * Returns the account that should query TL_messages_getMessageReadParticipants ("Seen by"):
+     * the actual sender account for relayed messages, or viewerAccount otherwise.
+     */
+    @JvmStatic
+    fun getReadParticipantsAccount(viewerAccount: Int, msg: MessageObject?): Int {
+        val senderAcc = resolveRelayedSenderAccount(viewerAccount, msg)
+        return if (senderAcc >= 0) senderAcc else viewerAccount
     }
 }

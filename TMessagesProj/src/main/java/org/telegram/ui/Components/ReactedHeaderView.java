@@ -128,11 +128,12 @@ public class ReactedHeaderView extends FrameLayout {
             boolean showSeen = chat != null && message.isOutOwner() && message.isSent() && !message.isEditing() && !message.isSending() && !message.isSendError() && !message.isContentUnread() && !message.isUnread() && (ConnectionsManager.getInstance(currentAccount).getCurrentTime() - message.messageOwner.date < 7 * 86400)  && (ChatObject.isMegagroup(chat) || !ChatObject.isChannel(chat)) && chatInfo != null && chatInfo.participants_count <= MessagesController.getInstance(currentAccount).config.chatReadMarkSizeThreshold.get() && !(message.messageOwner.action instanceof TLRPC.TL_messageActionChatJoinedByRequest);
 
             if (showSeen) {
+                int queryAccount = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getReadParticipantsAccount(currentAccount, message);
                 TLRPC.TL_messages_getMessageReadParticipants req = new TLRPC.TL_messages_getMessageReadParticipants();
                 req.msg_id = message.getId();
-                req.peer = MessagesController.getInstance(currentAccount).getInputPeer(message.getDialogId());
+                req.peer = MessagesController.getInstance(queryAccount).getInputPeer(message.getDialogId());
                 long fromId = message.messageOwner.from_id != null ? message.messageOwner.from_id.user_id : 0;
-                ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> {
+                ConnectionsManager.getInstance(queryAccount).sendRequest(req, (response, error) -> {
                     if (response instanceof Vector) {
                         List<Long> usersToRequest = new ArrayList<>();
                         List<Integer> dates = new ArrayList<>();

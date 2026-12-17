@@ -2,7 +2,7 @@
 <resources>
     <!-- pStrikeZ Mod Main Entry -->
     <string name="PSZ_ModTitle">pStrikeZ Mod</string>
-    <string name="PSZ_ModDesc">Regex filters, Comment Relay, FixupX Instant View</string>
+    <string name="PSZ_ModDesc">Regex filters, Account Relay, FixupX Instant View</string>
     <string name="PSZ_ModSectionHeader">pStrikeZ Mod</string>
 
     <!-- Module 1: Regex Filters -->
@@ -29,32 +29,42 @@
     <string name="PSZ_RegexFiltersFlagsDisabled">Disabled</string>
     <string name="PSZ_RegexFiltersHiddenPreview">Hidden message</string>
 
-    <!-- Module 2: Comment Relay -->
-    <string name="PSZ_CommentRelay">Comment Relay</string>
-    <string name="PSZ_CommentRelayDesc">Send channel comments via a relay alt account</string>
+    <!-- Module 2: Account Relay -->
+    <string name="PSZ_AccountRelayTitle">Account Relay</string>
+    <string name="PSZ_AccountRelaySubtitle">Send in groups and signed channels via another logged-in account</string>
     <string name="PSZ_CommentRelayAccounts">Accounts</string>
-    <string name="PSZ_CommentRelayMainAccount">Main Account</string>
-    <string name="PSZ_CommentRelayAltAccount">Relay Account</string>
-    <string name="PSZ_CommentRelayNotSet">Not selected</string>
-    <string name="PSZ_CommentRelaySameAccountError">Main account and relay account cannot be the same</string>
-    <string name="PSZ_CommentRelayOptions">Options</string>
-    <string name="PSZ_CommentRelayEnable">Enable Comment Relay</string>
-    <string name="PSZ_CommentRelayAutoComments">Auto-Cover Public Comments</string>
-    <string name="PSZ_CommentRelayOnlyJoinToSend">Only When Join Required</string>
-    <string name="PSZ_CommentRelaySkipAdminGroups">Skip Managed Groups</string>
-    <string name="PSZ_CommentRelayOnlyRightInComments">Only Right-Align in Comments</string>
-    <string name="PSZ_CommentRelayShowAltName">Show Alt Name in Bubble</string>
     <string name="PSZ_CommentRelayStatusLogs">Status &amp; Logs</string>
-    <string name="PSZ_CommentRelayViewLogs">View Recent Logs</string>
-    <string name="PSZ_CommentRelayNoLogs">No logs recorded yet</string>
-    <string name="PSZ_CommentRelayPlaceholder">Relay a message…</string>
-    <string name="PSZ_CommentRelayJoinAsAlt">Join group as alt account</string>
-    <string name="PSZ_CommentRelayApplyAsAlt">Apply to join group as alt account</string>
-    <string name="PSZ_CommentRelayApplySentAsAlt">Request sent as alt account</string>
-    <string name="PSZ_CommentRelayJoiningAsAlt">Joining as alt account…</string>
-    <string name="PSZ_CommentRelayJoinedAsAlt">Joined group as alt account</string>
-    <string name="PSZ_CommentRelayMainAccountSubtitle">Main Account</string>
-    <string name="PSZ_CommentRelayAltAccountSubtitle">Relay Account</string>
+    <string name="PSZ_AccountRelayEnable">Enable Account Relay</string>
+    <string name="PSZ_AccountRelayRightAlign">Right-Align Relayed Messages</string>
+    <string name="PSZ_AccountRelayShowAltName">Show Sender Name in Bubble</string>
+    <string name="PSZ_AccountRelayExcludedAccounts">Excluded Accounts</string>
+    <string name="PSZ_AccountRelayExcludedNone">None</string>
+    <string name="PSZ_AccountRelayExcludedCount">%1$d excluded</string>
+    <string name="PSZ_AccountRelayLogs">View Recent Logs</string>
+    <string name="PSZ_AccountRelayLogsEmpty">No logs recorded yet</string>
+    <string name="PSZ_AccountRelayPlaceholder">Relay a message…</string>
+    <string name="PSZ_AccountRelayPlaceholderAnon">Relay anonymously…</string>
+    <string name="PSZ_AccountRelayJoinGroup">Join group</string>
+    <string name="PSZ_AccountRelayApplyJoinGroup">Apply to join group</string>
+    <string name="PSZ_AccountRelayJoinConfirmTitle">Join group</string>
+    <string name="PSZ_AccountRelayJoinConfirmBody">Join this group as %1$s?</string>
+    <string name="PSZ_AccountRelayApplyConfirmTitle">Apply to join group</string>
+    <string name="PSZ_AccountRelayApplyConfirmBody">Send a join request to this group as %1$s?</string>
+    <string name="PSZ_AccountRelayChooseAccountToJoin">Choose account to join</string>
+    <string name="PSZ_AccountRelayJoined">Joined group as %1$s</string>
+    <string name="PSZ_AccountRelayApplySent">Join request sent as %1$s</string>
+    <string name="PSZ_AccountRelayAnonymousAdmin">Anonymous Admin</string>
+    <string name="PSZ_AccountRelayCurrentAccount">Current account</string>
+    <string name="PSZ_AccountRelayRelayAccount">Relay account</string>
+    <string name="PSZ_AccountRelayToastNotLoggedIn">Account Relay: target account is not logged in</string>
+    <string name="PSZ_AccountRelayToastSendFailed">Account Relay: failed to send (%1$s)</string>
+    <string name="PSZ_AccountRelayToastEditFailed">Account Relay: failed to edit (%1$s)</string>
+    <string name="PSZ_AccountRelayToastDeleteFailed">Account Relay: failed to delete (%1$s)</string>
+    <string name="PSZ_AccountRelayToastReactionFailed">Account Relay: failed to react (%1$s)</string>
+    <string name="PSZ_AccountRelayToastCallbackFailed">Account Relay: callback failed (%1$s)</string>
+    <string name="PSZ_AccountRelayToastJoinFailed">Account Relay: failed to join (%1$s)</string>
+    <string name="PSZ_AccountRelayToastNeedJoin">Account Relay: %1$s needs to join this group first</string>
+    <string name="PSZ_AccountRelayToastChannelPrivate">Account Relay: target account cannot access this chat</string>
 
     <!-- Module 3: FixupX Instant View -->
     <string name="PSZ_TwitterFixupxIv">X / Twitter FixupX Instant View</string>

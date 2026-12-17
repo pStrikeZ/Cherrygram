@@ -206,12 +206,21 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                     TLRPC.User user = messagesController.getUser(peerId);
                     if (user != null) {
                         senderView.title.setText(UserObject.getUserName(user));
-                        if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isActive()
-                                && user.id == uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getConfig().getMainUserId()) {
-                            senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_CommentRelayMainAccountSubtitle));
-                        } else if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isActive()
-                                && user.id == uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getConfig().getAltUserId()) {
-                            senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_CommentRelayAltAccountSubtitle));
+                        uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsEntry relayEntry =
+                                parentFragment != null ? parentFragment.getMergedSendAsEntry(peerId) : null;
+                        if (relayEntry != null) {
+                            if (relayEntry.getNeedsJoin()) {
+                                TLRPC.Chat curChat = parentFragment.getCurrentChat();
+                                senderView.subtitle.setText(LocaleController.getString(
+                                        curChat != null && curChat.join_request ? R.string.PSZ_AccountRelayApplyJoinGroup : R.string.PSZ_AccountRelayJoinGroup
+                                ));
+                            } else if (relayEntry.isAnonymousAdmin()) {
+                                senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_AccountRelayAnonymousAdmin));
+                            } else if (relayEntry.isOtherAccount()) {
+                                senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_AccountRelayRelayAccount));
+                            } else {
+                                senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_AccountRelayCurrentAccount));
+                            }
                         } else {
                             senderView.subtitle.setText(LocaleController.getString(R.string.VoipGroupPersonalAccount));
                         }

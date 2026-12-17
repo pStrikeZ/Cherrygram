@@ -1,5 +1,6 @@
 package uz.unnarsx.cherrygram.preferences;
 
+import static org.telegram.messenger.LocaleController.formatString;
 import static org.telegram.messenger.LocaleController.getString;
 
 import android.content.Context;
@@ -14,7 +15,6 @@ import org.telegram.messenger.UserObject;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
 import org.telegram.ui.ActionBar.Theme;
-import org.telegram.ui.Components.BulletinFactory;
 import org.telegram.ui.Components.UItem;
 import org.telegram.ui.Components.UniversalAdapter;
 
@@ -27,160 +27,137 @@ import uz.unnarsx.cherrygram.preferences.helpers.SettingsHelper;
 
 public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
 
-    private static final int ROW_MAIN_ACCOUNT = 1;
-    private static final int ROW_ALT_ACCOUNT = 2;
-    private static final int ROW_ENABLE = 3;
-    private static final int ROW_AUTO_COMMENTS = 4;
-    private static final int ROW_ONLY_JOIN_TO_SEND = 5;
-    private static final int ROW_SKIP_ADMIN_GROUPS = 6;
-    private static final int ROW_ONLY_RIGHT_IN_COMMENTS = 7;
-    private static final int ROW_SHOW_ALT_NAME = 8;
-    private static final int ROW_VIEW_LOGS = 9;
+    private static final int ROW_ENABLE = 1;
+    private static final int ROW_RIGHT_ALIGN = 2;
+    private static final int ROW_SHOW_ALT_NAME = 3;
+    private static final int ROW_EXCLUDED_ACCOUNTS = 4;
+    private static final int ROW_VIEW_LOGS = 5;
 
     @Override
     protected CharSequence getTitle() {
-        return getString(R.string.PSZ_CommentRelay);
+        return getString(R.string.PSZ_AccountRelayTitle);
     }
 
-    private String formatAccountName(long userId) {
-        if (userId == 0L) {
-            return getString(R.string.PSZ_CommentRelayNotSet);
+    private String formatExcludedSummary(CommentRelayConfig cfg) {
+        int count = cfg.getExcludedUserIds().size();
+        if (count == 0) {
+            return getString(R.string.PSZ_AccountRelayExcludedNone);
         }
-        int acc = CommentRelayController.findAccountNumByUserId(userId);
-        if (acc >= 0) {
-            TLRPC.User u = UserConfig.getInstance(acc).getCurrentUser();
-            if (u != null) {
-                return UserObject.getUserName(u) + " (" + userId + ")";
-            }
-        }
-        return String.valueOf(userId);
+        return formatString(R.string.PSZ_AccountRelayExcludedCount, count);
     }
 
     @Override
     protected void fillItems(ArrayList<UItem> items, UniversalAdapter adapter) {
         CommentRelayConfig cfg = CommentRelayController.getConfig();
 
-        items.add(UItem.asHeader(getString(R.string.PSZ_CommentRelayAccounts)));
-        items.add(UItem.asButton(ROW_MAIN_ACCOUNT, getString(R.string.PSZ_CommentRelayMainAccount), formatAccountName(cfg.getMainUserId())));
-        items.add(UItem.asButton(ROW_ALT_ACCOUNT, getString(R.string.PSZ_CommentRelayAltAccount), formatAccountName(cfg.getAltUserId())));
+        items.add(UItem.asHeader(getString(R.string.PSZ_AccountRelayTitle)));
+        items.add(SettingsHelper.asSwitchCG(ROW_ENABLE, getString(R.string.PSZ_AccountRelayEnable))
+                .setChecked(cfg.getEnabled()));
+        items.add(SettingsHelper.asSwitchCG(ROW_RIGHT_ALIGN, getString(R.string.PSZ_AccountRelayRightAlign))
+                .setChecked(cfg.getRightAlignRelayed()));
+        if (cfg.getRightAlignRelayed()) {
+            items.add(SettingsHelper.asSwitchCG(ROW_SHOW_ALT_NAME, getString(R.string.PSZ_AccountRelayShowAltName))
+                    .setChecked(cfg.getShowAltNameInBubble()));
+        }
         items.add(UItem.asShadow(null));
 
-        items.add(UItem.asHeader(getString(R.string.PSZ_CommentRelayOptions)));
-        items.add(SettingsHelper.asSwitchCG(ROW_ENABLE, getString(R.string.PSZ_CommentRelayEnable))
-                .setChecked(cfg.getEnabled()));
-        items.add(SettingsHelper.asSwitchCG(ROW_AUTO_COMMENTS, getString(R.string.PSZ_CommentRelayAutoComments))
-                .setChecked(cfg.getAutoComments()));
-        items.add(SettingsHelper.asSwitchCG(ROW_ONLY_JOIN_TO_SEND, getString(R.string.PSZ_CommentRelayOnlyJoinToSend))
-                .setChecked(cfg.getOnlyJoinToSend()));
-        items.add(SettingsHelper.asSwitchCG(ROW_SKIP_ADMIN_GROUPS, getString(R.string.PSZ_CommentRelaySkipAdminGroups))
-                .setChecked(cfg.getSkipAdminGroups()));
-        items.add(SettingsHelper.asSwitchCG(ROW_ONLY_RIGHT_IN_COMMENTS, getString(R.string.PSZ_CommentRelayOnlyRightInComments))
-                .setChecked(cfg.getOnlyRightInComments()));
-        items.add(SettingsHelper.asSwitchCG(ROW_SHOW_ALT_NAME, getString(R.string.PSZ_CommentRelayShowAltName))
-                .setChecked(cfg.getShowAltNameInBubble()));
+        items.add(UItem.asHeader(getString(R.string.PSZ_CommentRelayAccounts)));
+        items.add(UItem.asButton(ROW_EXCLUDED_ACCOUNTS, getString(R.string.PSZ_AccountRelayExcludedAccounts), formatExcludedSummary(cfg)));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.PSZ_CommentRelayStatusLogs)));
-        items.add(UItem.asButton(ROW_VIEW_LOGS, getString(R.string.PSZ_CommentRelayViewLogs)));
+        items.add(UItem.asButton(ROW_VIEW_LOGS, getString(R.string.PSZ_AccountRelayLogs)));
         items.add(UItem.asShadow(null));
     }
 
     @Override
     protected void onClick(UItem item, View view, int position, float x, float y) {
         CommentRelayConfig cfg = CommentRelayController.getConfig();
-        if (item.id == ROW_MAIN_ACCOUNT) {
-            showAccountPicker(true);
-        } else if (item.id == ROW_ALT_ACCOUNT) {
-            showAccountPicker(false);
-        } else if (item.id == ROW_ENABLE) {
+        if (item.id == ROW_ENABLE) {
             boolean next = !cfg.getEnabled();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    next, cfg.getMainUserId(), cfg.getAltUserId(), cfg.getAutoComments(),
-                    cfg.getOnlyJoinToSend(), cfg.getSkipAdminGroups(), cfg.getOnlyRightInComments(),
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
+                    next, cfg.getRightAlignRelayed(), cfg.getShowAltNameInBubble(),
+                    cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
             SettingsHelper.updateCheckState(view, next);
-        } else if (item.id == ROW_AUTO_COMMENTS) {
-            boolean next = !cfg.getAutoComments();
+        } else if (item.id == ROW_RIGHT_ALIGN) {
+            boolean next = !cfg.getRightAlignRelayed();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getMainUserId(), cfg.getAltUserId(), next,
-                    cfg.getOnlyJoinToSend(), cfg.getSkipAdminGroups(), cfg.getOnlyRightInComments(),
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
+                    cfg.getEnabled(), next, cfg.getShowAltNameInBubble(),
+                    cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
-            SettingsHelper.updateCheckState(view, next);
-        } else if (item.id == ROW_ONLY_JOIN_TO_SEND) {
-            boolean next = !cfg.getOnlyJoinToSend();
-            CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getMainUserId(), cfg.getAltUserId(), cfg.getAutoComments(),
-                    next, cfg.getSkipAdminGroups(), cfg.getOnlyRightInComments(),
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
-            ));
-            SettingsHelper.updateCheckState(view, next);
-        } else if (item.id == ROW_SKIP_ADMIN_GROUPS) {
-            boolean next = !cfg.getSkipAdminGroups();
-            CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getMainUserId(), cfg.getAltUserId(), cfg.getAutoComments(),
-                    cfg.getOnlyJoinToSend(), next, cfg.getOnlyRightInComments(),
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
-            ));
-            SettingsHelper.updateCheckState(view, next);
-        } else if (item.id == ROW_ONLY_RIGHT_IN_COMMENTS) {
-            boolean next = !cfg.getOnlyRightInComments();
-            CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getMainUserId(), cfg.getAltUserId(), cfg.getAutoComments(),
-                    cfg.getOnlyJoinToSend(), cfg.getSkipAdminGroups(), next,
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
-            ));
-            SettingsHelper.updateCheckState(view, next);
+            updateRows(true);
         } else if (item.id == ROW_SHOW_ALT_NAME) {
             boolean next = !cfg.getShowAltNameInBubble();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getMainUserId(), cfg.getAltUserId(), cfg.getAutoComments(),
-                    cfg.getOnlyJoinToSend(), cfg.getSkipAdminGroups(), cfg.getOnlyRightInComments(),
-                    next, cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
+                    cfg.getEnabled(), cfg.getRightAlignRelayed(), next,
+                    cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
             SettingsHelper.updateCheckState(view, next);
+        } else if (item.id == ROW_EXCLUDED_ACCOUNTS) {
+            showExcludedAccountsDialog();
         } else if (item.id == ROW_VIEW_LOGS) {
             showLogsDialog();
         }
     }
 
-    private void showAccountPicker(boolean isMain) {
+    private void showExcludedAccountsDialog() {
         Context context = getParentActivity();
         if (context == null) return;
 
+        CommentRelayConfig cfg = CommentRelayController.getConfig();
         List<Long> userIds = new ArrayList<>();
         List<String> labels = new ArrayList<>();
+        List<Boolean> checked = new ArrayList<>();
+
         for (int i = 0; i < UserConfig.MAX_ACCOUNT_COUNT; i++) {
             UserConfig uc = UserConfig.getInstance(i);
             if (uc.isClientActivated() && uc.getCurrentUser() != null) {
                 TLRPC.User u = uc.getCurrentUser();
                 userIds.add(u.id);
                 labels.add(UserObject.getUserName(u) + " (" + u.id + ")");
+                checked.add(cfg.getExcludedUserIds().contains(u.id));
             }
         }
         if (userIds.isEmpty()) return;
 
+        boolean[] selected = new boolean[labels.size()];
+        android.widget.LinearLayout container = new android.widget.LinearLayout(context);
+        container.setOrientation(android.widget.LinearLayout.VERTICAL);
+        for (int i = 0; i < labels.size(); i++) {
+            final int idx = i;
+            selected[i] = checked.get(i);
+            org.telegram.ui.Cells.CheckBoxCell cell = new org.telegram.ui.Cells.CheckBoxCell(context, 1, getResourceProvider());
+            cell.setBackgroundDrawable(Theme.getSelectorDrawable(false));
+            cell.setText(labels.get(i), "", selected[i], false);
+            cell.setPadding(AndroidUtilities.dp(8), 0, AndroidUtilities.dp(8), 0);
+            cell.setOnClickListener(v -> {
+                selected[idx] = !selected[idx];
+                cell.setChecked(selected[idx], true);
+            });
+            container.addView(cell);
+        }
+        ScrollView scrollView = new ScrollView(context);
+        scrollView.addView(container);
+
         AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
-        builder.setTitle(isMain
-                ? getString(R.string.PSZ_CommentRelayMainAccount)
-                : getString(R.string.PSZ_CommentRelayAltAccount));
-        builder.setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
-            long chosenId = userIds.get(which);
-            CommentRelayConfig cfg = CommentRelayController.getConfig();
-            long nextMain = isMain ? chosenId : cfg.getMainUserId();
-            long nextAlt = isMain ? cfg.getAltUserId() : chosenId;
-            if (nextMain != 0L && nextMain == nextAlt) {
-                BulletinFactory.of(this).createErrorBulletin(getString(R.string.PSZ_CommentRelaySameAccountError)).show();
-                return;
+        builder.setTitle(getString(R.string.PSZ_AccountRelayExcludedAccounts));
+        builder.setView(scrollView);
+        builder.setPositiveButton(getString(R.string.OK), (dialog, which) -> {
+            List<Long> nextExcluded = new ArrayList<>();
+            for (int i = 0; i < userIds.size(); i++) {
+                if (selected[i]) {
+                    nextExcluded.add(userIds.get(i));
+                }
             }
+            CommentRelayConfig cur = CommentRelayController.getConfig();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), nextMain, nextAlt, cfg.getAutoComments(),
-                    cfg.getOnlyJoinToSend(), cfg.getSkipAdminGroups(), cfg.getOnlyRightInComments(),
-                    cfg.getShowAltNameInBubble(), cfg.getChatMode(), cfg.getGroups(), cfg.getExcludeGroups()
+                    cur.getEnabled(), cur.getRightAlignRelayed(), cur.getShowAltNameInBubble(),
+                    nextExcluded, cur.getChatAccount(), cur.getExcludeGroups()
             ));
             updateRows(true);
         });
+        builder.setNegativeButton(getString(R.string.Cancel), null);
         showDialog(builder.create());
     }
 
@@ -190,7 +167,7 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
 
         String logs = CommentRelayController.readRecentLogs(30);
         if (logs.isEmpty()) {
-            logs = getString(R.string.PSZ_CommentRelayNoLogs);
+            logs = getString(R.string.PSZ_AccountRelayLogsEmpty);
         }
 
         ScrollView scrollView = new ScrollView(context);
@@ -204,7 +181,7 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
         scrollView.addView(tv);
 
         AlertDialog.Builder builder = new AlertDialog.Builder(context, getResourceProvider());
-        builder.setTitle(getString(R.string.PSZ_CommentRelayViewLogs));
+        builder.setTitle(getString(R.string.PSZ_AccountRelayLogs));
         builder.setView(scrollView);
         builder.setPositiveButton(getString(R.string.OK), null);
         showDialog(builder.create());

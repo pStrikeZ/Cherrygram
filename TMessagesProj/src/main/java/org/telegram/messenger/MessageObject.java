@@ -10259,6 +10259,10 @@ public class MessageObject {
     }
 
     public boolean isUnread() {
+        Boolean relayedUnread = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isRelayedMessageUnread(currentAccount, this);
+        if (relayedUnread != null) {
+            return relayedUnread;
+        }
         return messageOwner != null && messageOwner.unread;
     }
 
