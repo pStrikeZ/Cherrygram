@@ -1,0 +1,129 @@
+name: Build Cherrygram Standalone APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_type:
+        description: 'Build type'
+        required: true
+        default: 'standalone'
+        type: choice
+        options:
+          - standalone
+          - debug
+      arm64_only:
+        description: 'Build arm64-v8a only (faster)'
+        required: true
+        default: true
+        type: boolean
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/.ghcup || true
+          df -h
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK / NDK / CMake
+        run: |
+          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;28.0.13004108" \
+            "cmake;3.22.1"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache native CMake build (.cxx)
+        uses: actions/cache@v4
+        with:
+          path: |
+            TMessagesProj/.cxx
+            TMessagesProj_AppStandalone/.cxx
+          key: cxx-${{ runner.os }}-ndk28-arm64-${{ inputs.arm64_only || 'true' }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt') }}
+          restore-keys: |
+            cxx-${{ runner.os }}-ndk28-arm64-${{ inputs.arm64_only || 'true' }}-
+
+      - name: Configure signing keystore and Firebase config
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/keystore.jks"
+          fi
+          if [ -n "${GOOGLE_SERVICES_JSON}" ]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON}" > TMessagesProj/google-services.json
+            printf '%s' "${GOOGLE_SERVICES_JSON}" > TMessagesProj_App/google-services.json
+            printf '%s' "${GOOGLE_SERVICES_JSON}" > TMessagesProj_AppStandalone/google-services.json
+          fi
+
+      - name: Build Standalone APK
+        env:
+          TG_APP_ID: ${{ secrets.TG_APP_ID }}
+          TG_APP_HASH: ${{ secrets.TG_APP_HASH }}
+          KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          BUILD_TYPE="${{ inputs.build_type || 'standalone' }}"
+          ARM64_ONLY="${{ inputs.arm64_only }}"
+          if [ -z "${ARM64_ONLY}" ]; then
+            ARM64_ONLY="true"
+          fi
+          if [ "${BUILD_TYPE}" = "debug" ]; then
+            TASK=":TMessagesProj_AppStandalone:assembleAfatDebug"
+          else
+            TASK=":TMessagesProj_AppStandalone:assembleAfatStandalone"
+          fi
+          chmod +x ./gradlew
+          ./gradlew "${TASK}" -Parm64Only="${ARM64_ONLY}" --no-daemon --stacktrace
+
+      - name: List output APKs
+        run: |
+          find TMessagesProj_AppStandalone/build/outputs/apk -name "*.apk" -ls
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Cherrygram-Standalone-${{ inputs.build_type || 'standalone' }}-${{ github.sha }}
+          path: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
+          retention-days: 14
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
+          generate_release_notes: true

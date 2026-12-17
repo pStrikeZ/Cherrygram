@@ -125,6 +125,10 @@
 }
 
 -keep class uz.unnarsx.cherrygram.core.configs.CherrygramCoreConfig { *; }
+-keep class uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig { *; }
+-keep class uz.unnarsx.cherrygram.chats.regexfilters.** { *; }
+-keep class uz.unnarsx.cherrygram.chats.commentrelay.** { *; }
+-keep class uz.unnarsx.cherrygram.chats.FixupxIvHelper { *; }
 -keepnames class uz.unnarsx.cherrygram.chats.gemini.GeminiErrorDTO.* { <fields>; }
 -keep class uz.unnarsx.cherrygram.chats.gemini.GeminiErrorDTO.** {*;}
 -keep class uz.unnarsx.cherrygram.chats.gemini.GeminiErrorDTO$ErrorResponse {*;}
