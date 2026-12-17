@@ -67,6 +67,7 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
     private final int proxyRow = 9;
 
     private final int alternativeSupportRow = 10;
+    private final int pstrikezModRow = 11;
 
     private static final int MENU_EXPORT = 1;
     private static final int MENU_IMPORT = 2;
@@ -234,6 +235,16 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
         );
         items.add(
                 SettingsActivity.SettingCell.Factory.of(
+                        pstrikezModRow,
+                        IconBackgroundColors.BLUE_DEEP.top, IconBackgroundColors.BLUE_DEEP.bottom,
+                        R.drawable.settings_tube_filled_solar,
+                        getString(R.string.PSZ_ModTitle),
+                        getString(R.string.PSZ_ModDesc),
+                        true
+                )
+        );
+        items.add(
+                SettingsActivity.SettingCell.Factory.of(
                         aboutRow,
                         0xFFE54C7F, 0xFFA33156,
                         R.drawable.settings_info_filled_solar,
@@ -309,6 +320,8 @@ public class CGPreferencesEntry extends BaseCGPreferencesEntry {
             Browser.openUrl(getContext(), CherrygramFirebaseConfig.INSTANCE.getProxyURL());
         } else if (item.id == alternativeSupportRow) {
             CherrygramPreferencesNavigator.INSTANCE.createAlternativeSupport(this);
+        } else if (item.id == pstrikezModRow) {
+            CherrygramPreferencesNavigator.INSTANCE.createPStrikeZMod(this);
         }
     }
 

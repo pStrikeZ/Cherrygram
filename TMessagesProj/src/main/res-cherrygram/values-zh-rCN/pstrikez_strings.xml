@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- pStrikeZ Mod Main Entry -->
+    <string name="PSZ_ModTitle">pStrikeZ Mod</string>
+    <string name="PSZ_ModDesc">正则过滤器、评论区小号代发、FixupX 即时预览</string>
+    <string name="PSZ_ModSectionHeader">pStrikeZ Mod</string>
+
+    <!-- Module 1: Regex Filters -->
+    <string name="PSZ_RegexFilters">正则过滤器</string>
+    <string name="PSZ_RegexFiltersDesc">隐藏匹配正则表达式的消息</string>
+    <string name="PSZ_RegexFiltersChatTitle">当前对话正则过滤器</string>
+    <string name="PSZ_RegexFiltersEnable">启用正则过滤器</string>
+    <string name="PSZ_RegexFiltersSkipCanDelete">有删消息权限时忽略全局正则</string>
+    <string name="PSZ_RegexFiltersSkipCanDeleteDesc">在拥有删除消息权限的群组/频道中跳过全局规则。单对话专属规则与隐藏拉黑用户消息不受影响。</string>
+    <string name="PSZ_RegexFiltersHideBlocked">隐藏已拉黑用户的消息</string>
+    <string name="PSZ_RegexFiltersGlobalRules">全局规则</string>
+    <string name="PSZ_RegexFiltersChatRules">当前对话专属规则</string>
+    <string name="PSZ_RegexFiltersAddRule">添加规则</string>
+    <string name="PSZ_RegexFiltersEditRule">编辑规则</string>
+    <string name="PSZ_RegexFiltersDeleteRule">删除规则</string>
+    <string name="PSZ_RegexFiltersPatternHint">正则表达式</string>
+    <string name="PSZ_RegexFiltersCaseInsensitive">忽略大小写</string>
+    <string name="PSZ_RegexFiltersReversed">反转匹配（不匹配时隐藏）</string>
+    <string name="PSZ_RegexFiltersRuleEnabled">启用</string>
+    <string name="PSZ_RegexFiltersInvalidRegex">无效的正则表达式</string>
+    <string name="PSZ_RegexFiltersEmpty">暂无正则规则</string>
+    <string name="PSZ_RegexFiltersFlagsCase">忽略大小写</string>
+    <string name="PSZ_RegexFiltersFlagsReversed">反转</string>
+    <string name="PSZ_RegexFiltersFlagsDisabled">已停用</string>
+    <string name="PSZ_RegexFiltersHiddenPreview">已隐藏的消息</string>
+
+    <!-- Module 2: Comment Relay -->
+    <string name="PSZ_CommentRelay">评论区小号代发</string>
+    <string name="PSZ_CommentRelayDesc">在频道评论区自动使用代发小号发言</string>
+    <string name="PSZ_CommentRelayAccounts">账号设置</string>
+    <string name="PSZ_CommentRelayMainAccount">主账号</string>
+    <string name="PSZ_CommentRelayAltAccount">代发小号</string>
+    <string name="PSZ_CommentRelayNotSet">未选择</string>
+    <string name="PSZ_CommentRelaySameAccountError">主账号与代发小号不能相同</string>
+    <string name="PSZ_CommentRelayOptions">选项</string>
+    <string name="PSZ_CommentRelayEnable">启用评论区小号代发</string>
+    <string name="PSZ_CommentRelayAutoComments">自动覆盖公开评论区</string>
+    <string name="PSZ_CommentRelayOnlyJoinToSend">仅需入群发言时启用</string>
+    <string name="PSZ_CommentRelaySkipAdminGroups">跳过自己管理的群组</string>
+    <string name="PSZ_CommentRelayOnlyRightInComments">仅在评论区右对齐</string>
+    <string name="PSZ_CommentRelayShowAltName">气泡顶部显示小号名称</string>
+    <string name="PSZ_CommentRelayStatusLogs">状态与日志</string>
+    <string name="PSZ_CommentRelayViewLogs">查看最近日志</string>
+    <string name="PSZ_CommentRelayNoLogs">暂无日志记录</string>
+    <string name="PSZ_CommentRelayPlaceholder">通过小号代发消息…</string>
+    <string name="PSZ_CommentRelayJoinAsAlt">使用代发小号加入群组</string>
+    <string name="PSZ_CommentRelayApplyAsAlt">使用代发小号申请加入群组</string>
+    <string name="PSZ_CommentRelayApplySentAsAlt">已使用代发小号提交入群申请</string>
+    <string name="PSZ_CommentRelayJoiningAsAlt">正在使用小号加入群组…</string>
+    <string name="PSZ_CommentRelayJoinedAsAlt">已使用小号加入群组</string>
+    <string name="PSZ_CommentRelayMainAccountSubtitle">主账号</string>
+    <string name="PSZ_CommentRelayAltAccountSubtitle">代发小号</string>
+
+    <!-- Module 3: FixupX Instant View -->
+    <string name="PSZ_TwitterFixupxIv">X / Twitter 链接走 FixupX 即时预览</string>
+    <string name="PSZ_TwitterFixupxIvDesc">通过 i.fixupx.com 以即时预览方式打开 X / Twitter 链接</string>
+    <string name="PSZ_FixupxLoadingIv">正在加载即时预览…</string>
+
+    <!-- Archived Chats Counter -->
+    <string name="PSZ_ArchiveHideCounter">隐藏未读计数</string>
+    <string name="PSZ_ArchiveShowCounter">显示未读计数</string>
+</resources>

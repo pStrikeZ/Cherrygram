@@ -1302,6 +1302,8 @@ public class NotificationCenter {
     public static final int cgUpdateSearchFiledVisibility = totalEvents++;
     public static final int cgUnreadCounterChanged = totalEvents++;
     public static final int cgUpdateCenterTitle = totalEvents++;
+    public static final int pstrikezRegexFiltersUpdated = totalEvents++;
+    public static final int pstrikezCommentRelayUpdated = totalEvents++;
     /** Cherrygram finish */
 
 }

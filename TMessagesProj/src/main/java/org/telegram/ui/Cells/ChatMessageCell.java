@@ -6992,6 +6992,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                     maxWidth = getCompactContentWidth();
                 }
                 drawName = drawAvatar || hasCompactNameAvatar() || isPinnedChat || isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || (messageObject.messageOwner.peer_id != null && messageObject.messageOwner.peer_id.channel_id != 0 && (!messageObject.isOutOwner() || messageObject.isSupergroup())) || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null;
+                if (!drawName && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowAltName(currentAccount, messageObject)) {
+                    drawName = true;
+                }
 
                 availableTimeWidth = maxWidth;
                 if (messageObject.isRoundVideo()) {
@@ -7022,6 +7025,10 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
 
                 drawInstantView = hasLinkPreview && webpage.cached_page != null;
+                if (!drawInstantView && hasLinkPreview && webpage != null && uz.unnarsx.cherrygram.chats.FixupxIvHelper.rewriteUrl(webpage.url) != null) {
+                    drawInstantView = true;
+                    drawInstantViewType = 0;
+                }
                 String siteName = hasLinkPreview ? webpage.site_name : null;
                 hasEmbed = hasLinkPreview && !TextUtils.isEmpty(webpage.embed_url) && !messageObject.isGif() && !"instagram".equalsIgnoreCase(siteName);
                 boolean slideshow = false;
@@ -8467,6 +8474,9 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 ensureContact().visible = true;
 
                 drawName = isSavedChat && !messageObject.isOutOwner() && (messageObject.getSavedDialogId() < 0 || messageObject.getSavedDialogId() == UserObject.ANONYMOUS) || messageObject.isFromGroup() && messageObject.isSupergroup() || messageObject.isImportedForward() && messageObject.messageOwner.fwd_from.from_id == null;
+                if (!drawName && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowAltName(currentAccount, messageObject)) {
+                    drawName = true;
+                }
                 drawForwardedName = !isRepliesChat;
                 drawPhotoImage = true;
                 photoImage.setRoundRadius(dp(22));
@@ -17327,6 +17337,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             isCompactNameShown() ||
             isPinnedChat && currentMessageObject.type == MessageObject.TYPE_TEXT ||
             !pinnedTop && drawName && isChat && (!currentMessageObject.isOutOwner() || currentMessageObject.isSupergroup() && currentMessageObject.isFromGroup() || currentMessageObject.isRepostPreview) ||
+            !pinnedTop && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowAltName(currentAccount, currentMessageObject) ||
             currentMessageObject.isImportedForward() && currentMessageObject.messageOwner.fwd_from.from_id == null
         );
     }

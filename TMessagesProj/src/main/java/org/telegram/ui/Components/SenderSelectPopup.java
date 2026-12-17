@@ -206,7 +206,15 @@ public class SenderSelectPopup extends ActionBarPopupWindow {
                     TLRPC.User user = messagesController.getUser(peerId);
                     if (user != null) {
                         senderView.title.setText(UserObject.getUserName(user));
-                        senderView.subtitle.setText(LocaleController.getString(R.string.VoipGroupPersonalAccount));
+                        if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isActive()
+                                && user.id == uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getConfig().getMainUserId()) {
+                            senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_CommentRelayMainAccountSubtitle));
+                        } else if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isActive()
+                                && user.id == uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getConfig().getAltUserId()) {
+                            senderView.subtitle.setText(LocaleController.getString(R.string.PSZ_CommentRelayAltAccountSubtitle));
+                        } else {
+                            senderView.subtitle.setText(LocaleController.getString(R.string.VoipGroupPersonalAccount));
+                        }
                         senderView.avatar.setAvatar(user);
                     }
                     senderView.avatar.setSelected(defPeer != null ? defPeer.user_id == peer.user_id : position == 0, false);

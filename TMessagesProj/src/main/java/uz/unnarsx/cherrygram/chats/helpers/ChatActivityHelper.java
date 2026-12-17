@@ -163,6 +163,7 @@ public class ChatActivityHelper extends BaseController {
     public final static int OPTION_REPLY_WITH_TIMECODE = 2037;
     public final static int OPTION_ADD_TO_NEWS = 2038;
     public final static int OPTION_REMOVE_FROM_NEWS = 2039;
+    public final static int OPTION_REGEX_FILTERS = 2040;
     /** Cherrygram chat options constant id's finish */
 
     /** ActionBar options start */
@@ -176,6 +177,8 @@ public class ChatActivityHelper extends BaseController {
     ) {
         if (id == OPTION_ADVANCED_SEARCH) {
             createSearchWithIDAlert(chatActivity);
+        } else if (id == OPTION_REGEX_FILTERS) {
+            chatActivity.presentFragment(new uz.unnarsx.cherrygram.preferences.RegexFiltersPreferencesEntry(chatActivity.getDialogId()));
         } else if (id == OPTION_JUMP_TO_BEGINNING) {
             chatActivity.jumpToDate(2);
         } else if (id == OPTION_DELETE_ALL_FROM_SELF) {

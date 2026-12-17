@@ -142,6 +142,12 @@ object CGChatMenuInjector {
             "Telegram Browser"
         )
 
+        headerItem.lazilyAddSubItem(
+            ChatActivityHelper.OPTION_REGEX_FILTERS,
+            R.drawable.msg_block,
+            getString(R.string.PSZ_RegexFilters)
+        )
+
     }
 
     fun injectNewsShortcuts(headerItem: ActionBarMenuItem, currentChat: TLRPC.Chat): ActionBarMenuItem.Item? {

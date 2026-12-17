@@ -79,6 +79,9 @@ object CherrygramPreferencesNavigator {
     fun createAbout(fragment: BaseFragment): BaseFragment =
         AboutPreferencesEntry().also(fragment::presentFragment)
 
+    fun createPStrikeZMod(fragment: BaseFragment): BaseFragment =
+        PStrikeZModPreferencesEntry().also(fragment::presentFragment)
+
     /*fun createDebug(fragment: BaseFragment): BaseFragment =
         DebugPreferencesEntry().also(fragment::presentFragment)*/
 

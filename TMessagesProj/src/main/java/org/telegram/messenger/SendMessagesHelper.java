@@ -3075,6 +3075,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messageObject == null) {
             return;
         }
+        if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelayEditMessage(currentAccount, messageObject)) {
+            return;
+        }
         if (params == null) {
             params = new HashMap<>();
         }
@@ -4050,6 +4053,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
             req.flags |= 2;
             req.big = true;
         }
+        if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelayReaction(currentAccount, messageObject, req, callback)) {
+            return;
+        }
         getConnectionsManager().sendRequest(req, (response, error) -> {
             if (response != null) {
                 getMessagesController().processUpdates((TLRPC.Updates) response, false);
@@ -4455,6 +4461,9 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
     }
 
     public void sendMessage(SendMessageParams sendMessageParams) {
+        if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelaySendMessage(currentAccount, sendMessageParams)) {
+            return;
+        }
         final SendMessageChatArguments sendMessageChatArguments = sendMessageParams.sendMessageChatArguments != null ?
                 sendMessageParams.sendMessageChatArguments : SendMessageChatArguments.EMPTY;
         String message = sendMessageParams.message;

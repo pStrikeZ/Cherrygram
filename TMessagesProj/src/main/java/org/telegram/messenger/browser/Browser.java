@@ -387,6 +387,19 @@ public class Browser {
         final boolean allowCustom = _allowCustom;
         if (tryTelegraph) {
             try {
+                String fixupxUrl = uz.unnarsx.cherrygram.chats.FixupxIvHelper.rewriteUrl(uri.toString());
+                if (fixupxUrl != null && UserConfig.getInstance(currentAccount).getCurrentUser() != null) {
+                    final Uri finalUri = uri;
+                    uz.unnarsx.cherrygram.chats.FixupxIvHelper.openInInstantView(
+                            context,
+                            currentAccount,
+                            finalUri.toString(),
+                            fixupxUrl,
+                            inCaseLoading,
+                            () -> openUrl(context, finalUri, allowCustom, false, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, keepWebAuthTokens)
+                    );
+                    return;
+                }
                 String host = AndroidUtilities.getHostAuthority(uri);
                 if (UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser() != null && (CherrygramChatsConfig.INSTANCE.getOpenLinksInIV() || isTelegraphUrl(host, true) || "telegram.org".equalsIgnoreCase(host) && (uri.toString().toLowerCase().contains("telegram.org/faq") || uri.toString().toLowerCase().contains("telegram.org/privacy") || uri.toString().toLowerCase().contains("telegram.org/blog")))) {
                     final AlertDialog[] progressDialog = new AlertDialog[] {

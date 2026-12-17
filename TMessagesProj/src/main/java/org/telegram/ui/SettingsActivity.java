@@ -1078,6 +1078,21 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
     private boolean onLongClick(UItem item, View view, int position, float x, float y) {
         telegramSettingsHelper.handleOnLongClick(item, getMessagesController().linkPrefix);
 
+        if (item.id == 1395) {
+            boolean hide = uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.getHideArchiveCounter();
+            ItemOptions.makeOptions(this, view)
+                .add(hide ? R.drawable.msg_views : R.drawable.msg_archive_hide,
+                    getString(hide ? R.string.PSZ_ArchiveShowCounter : R.string.PSZ_ArchiveHideCounter),
+                    () -> {
+                        uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.setHideArchiveCounter(!hide);
+                        listView.adapter.update(true);
+                        getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+                    })
+                .setScrimViewBackground(listView.getClipBackground(view))
+                .show();
+            return true;
+        }
+
         if (item.object instanceof TLRPC.TL_attachMenuBot) {
             TLRPC.TL_attachMenuBot attachMenuBot = (TLRPC.TL_attachMenuBot) item.object;
             BotWebViewSheet.deleteBot(currentAccount, attachMenuBot.bot_id, () -> listView.adapter.update(true));
@@ -1812,7 +1827,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 boolean drawAsArchive;
 
                 if (isArchive) {
-                    count = MessagesStorage.getInstance(UserConfig.selectedAccount).getArchiveUnreadCount();
+                    count = uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.getHideArchiveCounter()
+                            ? 0
+                            : MessagesStorage.getInstance(UserConfig.selectedAccount).getArchiveUnreadCount();
                     drawAsArchive = true;
                 } else {
                     count = StarsController.getInstance(UserConfig.selectedAccount).getBalance().amount;

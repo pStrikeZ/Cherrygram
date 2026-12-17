@@ -7043,7 +7043,8 @@ public class ChatActivityEnterView extends FrameLayout implements
                 } else {
                     final TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-dialog_id);
                     chatFull = MessagesController.getInstance(currentAccount).getChatFull(-dialog_id);
-                    defPeer = chatFull != null ? chatFull.default_send_as : null;
+                    TLRPC.Peer customDefPeer = delegate.getDefaultSendAs();
+                    defPeer = customDefPeer != null ? customDefPeer : (chatFull != null ? chatFull.default_send_as : null);
                 }
                 if (defPeer == null && delegate.getSendAsPeers() != null && !delegate.getSendAsPeers().peers.isEmpty()) {
                     defPeer = delegate.getSendAsPeers().peers.get(0).peer;
@@ -11888,6 +11889,11 @@ public class ChatActivityEnterView extends FrameLayout implements
             if (DialogObject.isChatDialog(dialog_id)) {
                 final TLRPC.Chat chat = accountInstance.getMessagesController().getChat(-dialog_id);
                 final TLRPC.ChatFull chatFull = accountInstance.getMessagesController().getChatFull(-dialog_id);
+                if (chat != null && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isTargetChannel(
+                        currentAccount, chat, parentFragment != null ? parentFragment.getTopicId() : 0L)) {
+                    messageEditText.setHintText(getString(R.string.PSZ_CommentRelayPlaceholder), animated);
+                    return;
+                }
                 isChannel = ChatObject.isChannelAndNotMegaGroup(chat);
                 anonymously = !isChannel && ChatObject.getSendAsPeerId(chat, chatFull) == -dialog_id;
             }
@@ -16630,7 +16636,8 @@ public class ChatActivityEnterView extends FrameLayout implements
         } else {
             chat = MessagesController.getInstance(currentAccount).getChat(-dialog_id);
             TLRPC.ChatFull full = MessagesController.getInstance(currentAccount).getChatFull(-dialog_id);
-            defPeer = full != null ? full.default_send_as : null;
+            TLRPC.Peer customDef = delegate.getDefaultSendAs();
+            defPeer = customDef != null ? customDef : (full != null ? full.default_send_as : null);
         }
         if (defPeer == null && delegate.getSendAsPeers() != null && !delegate.getSendAsPeers().peers.isEmpty()) {
             defPeer = delegate.getSendAsPeers().peers.get(0).peer;

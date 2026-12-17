@@ -2789,7 +2789,8 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
     public boolean onFragmentCreate() {
         super.onFragmentCreate();
 
-        if (CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters() && CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideFromBlocked()) {
+        if ((CherrygramMessagesConfig.INSTANCE.getEnableMsgFilters() && CherrygramMessagesConfig.INSTANCE.getMsgFiltersHideFromBlocked())
+                || (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.getConfig().getEnabled() && uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.getConfig().getHideFromBlocked())) {
             getMessagesController().getBlockedPeers(false);
         }
 
@@ -8618,13 +8619,16 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         BottomSheet.Builder builder = new BottomSheet.Builder(getParentActivity());
         final boolean hasUnread = getMessagesStorage().getArchiveUnreadCount() != 0 && !CherrygramPrivacyConfig.INSTANCE.getHideArchiveFromChatsList();
 
+        final boolean hideArchiveCounter = uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.getHideArchiveCounter();
         int[] icons = new int[]{
                 hasUnread ? R.drawable.msg_markread : 0,
                 SharedConfig.archiveHidden ? R.drawable.chats_pin : R.drawable.chats_unpin,
+                hideArchiveCounter ? R.drawable.msg_views : R.drawable.msg_archive_hide
         };
         CharSequence[] items = new CharSequence[]{
                 hasUnread ? LocaleController.getString(R.string.MarkAllAsRead) : null,
-                SharedConfig.archiveHidden ? LocaleController.getString(R.string.PinInTheList) : LocaleController.getString(R.string.HideAboveTheList)
+                SharedConfig.archiveHidden ? LocaleController.getString(R.string.PinInTheList) : LocaleController.getString(R.string.HideAboveTheList),
+                LocaleController.getString(hideArchiveCounter ? R.string.PSZ_ArchiveShowCounter : R.string.PSZ_ArchiveHideCounter)
         };
         builder.setItems(items, icons, (d, which) -> {
             if (which == 0) {
@@ -8637,6 +8641,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     DialogCell dialogCell = findArchiveDialogCell(viewPages[a]);
                     viewPages[a].listView.toggleArchiveHidden(true, dialogCell);
                 }
+            } else if (which == 2) {
+                uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.setHideArchiveCounter(!hideArchiveCounter);
+                updateVisibleRows(MessagesController.UPDATE_MASK_READ_DIALOG_MESSAGE);
+                getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
             }
         });
         showDialog(builder.create());

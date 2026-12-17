@@ -7087,6 +7087,14 @@ public class MessagesController extends BaseController implements NotificationCe
                 }
                 loadingBlockedPeers = false;
                 getNotificationCenter().postNotificationName(NotificationCenter.blockedUsersDidLoad);
+                if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.getConfig().getEnabled()
+                        && uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.getConfig().getHideFromBlocked()) {
+                    if (!blockedEndReached && res.blocked.size() > 0) {
+                        getBlockedPeers(false);
+                    }
+                    getNotificationCenter().postNotificationName(NotificationCenter.dialogsNeedReload);
+                    NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.pstrikezRegexFiltersUpdated);
+                }
             }
         }));
     }
@@ -7474,6 +7482,10 @@ public class MessagesController extends BaseController implements NotificationCe
                     if (mid > 0) {
                         toSend.add(mid);
                     }
+                }
+                ArrayList<Integer> remainingAfterRelay = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelayDeleteMessages(currentAccount, dialogId, toSend);
+                if (remainingAfterRelay != null) {
+                    toSend = remainingAfterRelay;
                 }
             }
             if (scheduled) {
@@ -9598,6 +9610,9 @@ public class MessagesController extends BaseController implements NotificationCe
             return false;
         }
         if (!DialogObject.isEncryptedDialog(dialogId)) {
+            if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldSuppressTyping(currentAccount, dialogId, threadMsgId)) {
+                return false;
+            }
             TLRPC.TL_messages_setTyping req = new TLRPC.TL_messages_setTyping();
             if (threadMsgId != 0) {
                 req.top_msg_id = (int) threadMsgId;

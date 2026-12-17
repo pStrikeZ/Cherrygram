@@ -1266,6 +1266,42 @@ public class ChatActivity extends BaseFragment implements
     private ChatActivityMemberRequestsDelegate pendingRequestsDelegate;
     private final ChatMessagesMetadataController chatMessagesMetadataController = new ChatMessagesMetadataController(this);
     private TLRPC.TL_channels_sendAsPeers sendAsPeersObj;
+    private uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsResult mergedSendAsResult;
+
+    private long getCommentRelayTopicRootId() {
+        if (threadMessageObject != null) {
+            return threadMessageObject.getId();
+        }
+        return (isThreadChat() && !isTopic) ? threadMessageId : 0L;
+    }
+
+    private boolean isCommentRelayAltJoinRequired() {
+        if (currentChat == null) return false;
+        uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.recordDiscussionOrigin(currentAccount, currentChat, threadMessageObject);
+        return uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.altNeedsJoinGroup(
+                currentAccount,
+                currentChat,
+                getCommentRelayTopicRootId(),
+                isThreadChat() && !isTopic,
+                () -> {
+                    if (!isFinishing()) {
+                        updateBottomOverlay(true);
+                        if (chatActivityEnterView != null) {
+                            chatActivityEnterView.updateSendAsButton(true);
+                            chatActivityEnterView.updateFieldHint(true);
+                        }
+                    }
+                }
+        );
+    }
+
+    private boolean shouldBypassJoinToSendForRelay() {
+        if (currentChat == null) return false;
+        long topicRoot = getCommentRelayTopicRootId();
+        uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.recordDiscussionOrigin(currentAccount, currentChat, threadMessageObject);
+        return uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldBypassJoinToSend(currentAccount, currentChat, topicRoot)
+                && !isCommentRelayAltJoinRequired();
+    }
 
     private TL_account.resolvedBusinessChatLinks resolvedChatLink;
 
@@ -2193,7 +2229,47 @@ public class ChatActivity extends BaseFragment implements
 
         @Override
         public TLRPC.TL_channels_sendAsPeers getSendAsPeers() {
+            if (currentChat != null && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowMergedSendAs(currentAccount, currentChat)) {
+                mergedSendAsResult = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.buildMergedSendAsPeers(currentAccount, currentChat, sendAsPeersObj);
+                return mergedSendAsResult.getSendAsPeers();
+            }
+            mergedSendAsResult = null;
             return sendAsPeersObj;
+        }
+
+        @Override
+        public TLRPC.Peer getDefaultSendAs() {
+            if (currentChat != null && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowMergedSendAs(currentAccount, currentChat)) {
+                if (mergedSendAsResult == null) {
+                    mergedSendAsResult = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.buildMergedSendAsPeers(currentAccount, currentChat, sendAsPeersObj);
+                }
+                return uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.resolveSelectedSendAsPeer(
+                        currentAccount, currentChat, mergedSendAsResult, chatInfo != null ? chatInfo.default_send_as : null
+                );
+            }
+            return null;
+        }
+
+        @Override
+        public boolean setDefaultSendAs(long dialogId, long newPeer) {
+            if (currentChat != null && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldShowMergedSendAs(currentAccount, currentChat)) {
+                if (mergedSendAsResult == null) {
+                    mergedSendAsResult = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.buildMergedSendAsPeers(currentAccount, currentChat, sendAsPeersObj);
+                }
+                for (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsEntry entry : mergedSendAsResult.getEntries()) {
+                    if (DialogObject.getPeerDialogId(entry.getPeer()) == newPeer) {
+                        boolean handled = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.handleSendAsSelection(
+                                currentAccount, currentChat, entry.getPeer(), entry.isAlt()
+                        );
+                        if (chatActivityEnterView != null) {
+                            chatActivityEnterView.updateSendAsButton(true);
+                            chatActivityEnterView.updateFieldHint(true);
+                        }
+                        return handled;
+                    }
+                }
+            }
+            return false;
         }
 
         @Override
@@ -3170,7 +3246,9 @@ public class ChatActivity extends BaseFragment implements
             .addGlobal(NotificationCenter.invalidateMotionBackground)
             .addGlobal(NotificationCenter.didSetNewWallpapper)
             .addGlobal(NotificationCenter.didApplyNewTheme)
-            .addGlobal(NotificationCenter.goingToPreviewTheme);
+            .addGlobal(NotificationCenter.goingToPreviewTheme)
+            .addGlobal(NotificationCenter.pstrikezRegexFiltersUpdated)
+            .addGlobal(NotificationCenter.pstrikezCommentRelayUpdated);
 
         if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             observersGroup.add(NotificationCenter.businessLinksUpdated);
@@ -9226,7 +9304,35 @@ public class ChatActivity extends BaseFragment implements
                     if (channelMembershipRequest) return;
                     if (cgJoinChannelFromNews()) return;
                     if (ChatObject.isNotInChat(currentChat) && !(isNewsChannel() && currentChat.in_news)) {
-                        if (currentChat.join_request) {
+                        if (isCommentRelayAltJoinRequired()) {
+                            showBottomOverlayProgress(true, true);
+                            uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.joinAltChannel(
+                                    currentAccount,
+                                    currentChat,
+                                    getCommentRelayTopicRootId(),
+                                    () -> {
+                                        showBottomOverlayProgress(false, true);
+                                        BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.contact_check, getString(R.string.PSZ_CommentRelayJoinedAsAlt)).show();
+                                        updateBottomOverlay(true);
+                                        if (chatActivityEnterView != null) {
+                                            chatActivityEnterView.updateSendAsButton(true);
+                                            chatActivityEnterView.updateFieldHint(true);
+                                        }
+                                    },
+                                    err -> {
+                                        showBottomOverlayProgress(false, true);
+                                        if ("INVITE_REQUEST_SENT".equals(err)) {
+                                            SharedPreferences preferences = MessagesController.getNotificationsSettings(currentAccount);
+                                            preferences.edit().putLong("dialog_join_requested_time_" + dialog_id, System.currentTimeMillis()).apply();
+                                            BulletinFactory.of(ChatActivity.this).createSimpleBulletin(R.raw.contact_check, getString(R.string.PSZ_CommentRelayApplySentAsAlt)).show();
+                                            updateBottomOverlay(true);
+                                        } else {
+                                            BulletinFactory.of(ChatActivity.this).createErrorBulletin(err).show();
+                                        }
+                                        return kotlin.Unit.INSTANCE;
+                                    }
+                            );
+                        } else if (currentChat.join_request) {
 //                            showDialog(new JoinGroupAlert(context, currentChat, null, this));
                             showBottomOverlayProgress(true, true);
                             MessagesController.getInstance(currentAccount).addUserToChat(
@@ -22448,6 +22554,56 @@ public class ChatActivity extends BaseFragment implements
     public void didReceivedNotification(int id, int account, final Object... args) {
         if (id == NotificationCenter.messagesDidLoad) {
             didReceivedNotification_messagesDidLoad(id, account, args);
+        } else if (id == NotificationCenter.pstrikezCommentRelayUpdated) {
+            mergedSendAsResult = null;
+            if (messages != null && !messages.isEmpty()) {
+                boolean commentsCtx = isThreadChat() && !isTopic;
+                for (int i = 0; i < messages.size(); i++) {
+                    MessageObject m = messages.get(i);
+                    boolean right = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, m, commentsCtx);
+                    if (right != m.pstrikezRelayedRightAlign) {
+                        m.pstrikezRelayedRightAlign = right;
+                        m.isOutOwnerCached = null;
+                    }
+                }
+                if (chatListView != null) {
+                    for (int i = 0; i < chatListView.getChildCount(); i++) {
+                        View child = chatListView.getChildAt(i);
+                        if (child instanceof ChatMessageCell) {
+                            ChatMessageCell cell = (ChatMessageCell) child;
+                            if (cell.getMessageObject() != null) {
+                                cell.setMessageObject(cell.getMessageObject(), cell.getCurrentMessagesGroup(), cell.isPinnedBottom(), cell.isPinnedTop(), true);
+                            }
+                        }
+                    }
+                }
+                updateVisibleRows();
+                if (chatAdapter != null) {
+                    chatAdapter.notifyDataSetChanged();
+                }
+            }
+            updateBottomOverlay(true);
+            if (chatActivityEnterView != null) {
+                chatActivityEnterView.updateSendAsButton(true);
+                chatActivityEnterView.updateFieldHint(true);
+            }
+        } else if (id == NotificationCenter.pstrikezRegexFiltersUpdated) {
+            if (messages != null && !messages.isEmpty()) {
+                boolean removed = false;
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    MessageObject m = messages.get(i);
+                    if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, m)) {
+                        messages.remove(i);
+                        if (messagesDict[0] != null) {
+                            messagesDict[0].remove(m.getId());
+                        }
+                        removed = true;
+                    }
+                }
+                if (removed && chatAdapter != null) {
+                    chatAdapter.notifyDataSetChanged();
+                }
+            }
         } else {
             didReceivedNotificationCG(id, account, args);
             didReceivedNotification2(id, account, args);
@@ -23078,6 +23234,14 @@ public class ChatActivity extends BaseFragment implements
             if (obj.messageOwner.action instanceof TLRPC.TL_messageActionChannelMigrateFrom) {
                 continue;
             }
+            if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
+                continue;
+            }
+            if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+                obj.pstrikezRelayedRightAlign = true;
+                obj.isOutOwnerCached = null;
+            }
+            uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.applyAltReactions(currentAccount, obj);
 
             final boolean canAnimateMessage = needAnimateToMessage != null && needAnimateToMessage.getId() == messageId && messageId < 0 && chatMode != MODE_SCHEDULED
                 && (chatMode != MODE_QUICK_REPLIES || messages.size() + 1 < getMessagesController().config.quickReplyMessagesLimit.get())
@@ -25157,6 +25321,7 @@ public class ChatActivity extends BaseFragment implements
                     MessageObject messageObject = filteredMessagesDict.get(msgId);
                     if (messageObject != null) {
                         MessageObject.updateReactions(messageObject.messageOwner, (TLRPC.TL_messageReactions) args[2]);
+                        uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.applyAltReactions(currentAccount, messageObject);
                         messageObject.forceUpdate = true;
                         messageObject.reactionsChanged = true;
                     }
@@ -25164,6 +25329,7 @@ public class ChatActivity extends BaseFragment implements
                 MessageObject messageObject = messagesDict[did == dialog_id ? 0 : 1].get(msgId);
                 if (messageObject != null) {
                     MessageObject.updateReactions(messageObject.messageOwner, (TLRPC.TL_messageReactions) args[2]);
+                    uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.applyAltReactions(currentAccount, messageObject);
                     messageObject.forceUpdate = true;
                     messageObject.reactionsChanged = true;
                     updateMessageAnimated(messageObject, true);
@@ -27703,6 +27869,13 @@ public class ChatActivity extends BaseFragment implements
                 if (obj.messageOwner instanceof TLRPC.TL_messageEmpty) {
                     continue;
                 }
+                if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
+                    continue;
+                }
+                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+                    obj.pstrikezRelayedRightAlign = true;
+                    obj.isOutOwnerCached = null;
+                }
                 if (!isTopic && threadMessageObject != null && obj.isReply() && !(obj.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage)) {
                     int mid = obj.getReplyAnyMsgId();
                     if (threadMessageObject.getId() == mid) {
@@ -27838,6 +28011,13 @@ public class ChatActivity extends BaseFragment implements
                 }
                 if (obj.messageOwner instanceof TLRPC.TL_messageEmpty) {
                     continue;
+                }
+                if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, obj)) {
+                    continue;
+                }
+                if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldRightAlign(currentAccount, obj, isThreadChat() && !isTopic)) {
+                    obj.pstrikezRelayedRightAlign = true;
+                    obj.isOutOwnerCached = null;
                 }
                 if (threadMessageObject != null && threadMessageObject.messageOwner.replies != null && obj.isReply() && !(obj.messageOwner.action instanceof TLRPC.TL_messageActionPinMessage)) {
                     int mid = obj.getReplyAnyMsgId();
@@ -29999,16 +30179,19 @@ public class ChatActivity extends BaseFragment implements
                     } else {
                         if (currentChat.join_request) {
                             shouldApply = true;
+                            boolean altJoin = isCommentRelayAltJoinRequired();
                             if (requestedTime > 0 && System.currentTimeMillis() - requestedTime < 1000 * 60 * 2) {
-                                bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestSentNoCaps : R.string.GroupJoinRequestSentNoCaps), true);
+                                bottomOverlayChatText.setText(LocaleController.getString(altJoin ? R.string.PSZ_CommentRelayApplySentAsAlt : (ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestSentNoCaps : R.string.GroupJoinRequestSentNoCaps)), true);
                                 bottomOverlayChatText.setEnabled(false);
                             } else {
-                                bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestNoCaps : R.string.GroupJoinRequestNoCaps));
+                                bottomOverlayChatText.setText(LocaleController.getString(altJoin ? R.string.PSZ_CommentRelayApplyAsAlt : (ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinRequestNoCaps : R.string.GroupJoinRequestNoCaps)));
                                 bottomOverlayChatText.setEnabled(true);
                                 accentTextButton = true;
                             }
                         } else {
-                            if (isNewsChannel()) setChannelMembershipText(channelMembershipLabel(false), "add_news");
+                            if (isCommentRelayAltJoinRequired()) {
+                                bottomOverlayChatText.setText(LocaleController.getString(R.string.PSZ_CommentRelayJoinAsAlt));
+                            } else if (isNewsChannel()) setChannelMembershipText(channelMembershipLabel(false), "add_news");
                             else bottomOverlayChatText.setText(LocaleController.getString(ChatObject.isChannelAndNotMegaGroup(currentChat) ? R.string.ChannelJoinNoCaps : R.string.GroupJoinNoCaps));
                             bottomOverlayChatText.setEnabled(true);
                             showGiftButton = chatInfo != null && chatInfo.stargifts_available;
@@ -30234,7 +30417,7 @@ public class ChatActivity extends BaseFragment implements
                 bottomChannelButtonsLayout.setVisibility(View.VISIBLE);
                 chatActivityEnterView.setVisibility(View.INVISIBLE);
             } else if (chatMode == MODE_PINNED ||
-                    currentChat != null && (!ChatObject.isMonoForum(currentChat) || !isSubscriberSuggestions) && ((ChatObject.isNotInChat(currentChat) && !UserObject.isBotForum(currentUser) || !ChatObject.canWriteToChat(currentChat)) && (currentChat.join_to_send || !isThreadChat() || ChatObject.isForum(currentChat)) || forumTopic != null && forumTopic.closed && !ChatObject.canManageTopic(currentAccount, currentChat, forumTopic) || shouldDisplaySwipeToLeftToReplyInForum()) ||
+                    currentChat != null && !shouldBypassJoinToSendForRelay() && (!ChatObject.isMonoForum(currentChat) || !isSubscriberSuggestions) && ((ChatObject.isNotInChat(currentChat) && !UserObject.isBotForum(currentUser) || !ChatObject.canWriteToChat(currentChat)) && (currentChat.join_to_send || !isThreadChat() || ChatObject.isForum(currentChat)) || forumTopic != null && forumTopic.closed && !ChatObject.canManageTopic(currentAccount, currentChat, forumTopic) || shouldDisplaySwipeToLeftToReplyInForum()) ||
                     currentUser != null && (UserObject.isDeleted(currentUser) || userBlocked || UserObject.isReplyUser(currentUser))) {
                 if (chatActivityEnterView.isEditingMessage()) {
                     chatActivityEnterView.setVisibility(View.VISIBLE);
@@ -44536,12 +44719,27 @@ public class ChatActivity extends BaseFragment implements
             } else if (type == ChatMessageCell.INSTANT_BUTTON_TYPE_VIEW_VOTES_PUBLIC_LIST) {
                 PollVotesAlert.showForPoll(ChatActivity.this, messageObject);
             } else if (type == 0) {
-                if (messageObject.messageOwner.media != null && messageObject.messageOwner.media.webpage != null && messageObject.messageOwner.media.webpage.cached_page != null) {
-                    if (messageMetricsView != null) messageMetricsView.feedInstantView(messageObject, messageObject.messageOwner.media.webpage.url);
-                    if (LaunchActivity.instance != null && LaunchActivity.instance.getBottomSheetTabs() != null && LaunchActivity.instance.getBottomSheetTabs().tryReopenTab(messageObject) != null) {
-                        return;
+                if (messageObject.messageOwner.media != null && messageObject.messageOwner.media.webpage != null) {
+                    TLRPC.WebPage wp = messageObject.messageOwner.media.webpage;
+                    if (wp.cached_page != null) {
+                        if (messageMetricsView != null) messageMetricsView.feedInstantView(messageObject, wp.url);
+                        if (LaunchActivity.instance != null && LaunchActivity.instance.getBottomSheetTabs() != null && LaunchActivity.instance.getBottomSheetTabs().tryReopenTab(messageObject) != null) {
+                            return;
+                        }
+                        ChatActivity.this.createArticleViewer(false).open(messageObject);
+                    } else if (wp.url != null) {
+                        String fixupxUrl = uz.unnarsx.cherrygram.chats.FixupxIvHelper.rewriteUrl(wp.url);
+                        if (fixupxUrl != null) {
+                            uz.unnarsx.cherrygram.chats.FixupxIvHelper.openInInstantView(
+                                    getParentActivity(),
+                                    currentAccount,
+                                    wp.url,
+                                    fixupxUrl,
+                                    null,
+                                    () -> Browser.openUrl(getParentActivity(), Uri.parse(wp.url), true, false)
+                            );
+                        }
                     }
-                    ChatActivity.this.createArticleViewer(false).open(messageObject);
                 }
             } else if (type == ChatMessageCell.INSTANT_BUTTON_TYPE_CONTACT_VIEW) {
                 long uid = messageObject.messageOwner.media.user_id;

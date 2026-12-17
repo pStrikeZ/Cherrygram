@@ -1889,6 +1889,11 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                                 updateMessageThumbs();
                                 messageString = applyThumbs(messageString);
                             }
+                        } else if (uz.unnarsx.cherrygram.chats.regexfilters.RegexFilterController.shouldFilter(currentAccount, message)) {
+                            thumbsCount = 0;
+                            messageNameString = null;
+                            messageString = getString(R.string.PSZ_RegexFiltersHiddenPreview);
+                            currentMessagePaint = Theme.dialogs_messagePrintingPaint[paintIndex];
                         } else {
                             needEmoji = true;
                             updateMessageThumbs();
@@ -3421,7 +3426,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             hasUnmutedTopics = counts[3] != 0;
                             pollVotesMentionCount = counts[4];
                         } else if (dialog instanceof TLRPC.TL_dialogFolder) {
-                            unreadCount = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
+                            unreadCount = uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.getHideArchiveCounter() ? 0 : MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
                             mentionCount = 0;
                             reactionMentionCount = 0;
                             pollVotesMentionCount = 0;
@@ -3604,7 +3609,7 @@ public class DialogCell extends BaseCell implements StoriesListPlaceProvider.Ava
                             hasUnmutedTopics = counts[3] != 0;
                             newPollVotesCount = counts[4];
                         } else if (dialog instanceof TLRPC.TL_dialogFolder) {
-                            newCount = MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
+                            newCount = uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.INSTANCE.getHideArchiveCounter() ? 0 : MessagesStorage.getInstance(currentAccount).getArchiveUnreadCount();
                             newMentionCount = 0;
                         } else if (dialog instanceof TLRPC.TL_dialogCommunity) {
                             MessagesController.UnreadCounts unreadCounts = MessagesController.getInstance(currentAccount).getCommunityUnreadCount(-dialog.id);

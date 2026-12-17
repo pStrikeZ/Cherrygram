@@ -9949,13 +9949,15 @@ public class MessageObject {
 
     }
 
+    public boolean pstrikezRelayedRightAlign;
+
     public boolean isOut() {
-        return messageOwner.out;
+        return messageOwner.out || pstrikezRelayedRightAlign;
     }
 
     public Boolean isOutOwnerCached;
     public boolean isOutOwner() {
-        if (previewForward) {
+        if (previewForward || pstrikezRelayedRightAlign) {
             return true;
         }
         if (isOutOwnerCached != null) {
@@ -12840,7 +12842,10 @@ public class MessageObject {
         if (!choosenReactions.isEmpty() && choosenReactions.contains(newReaction) && big) {
             return true;
         }
-        int maxReactionsCount = MessagesController.getInstance(currentAccount).getMaxUserReactionsCount();
+        int relayReactionAccount = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getReactionRelayAccount(currentAccount, this);
+        TLRPC.Peer relayReactionPeer = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getReactionRelayPeer(currentAccount, this);
+        long selfReactionPeerId = relayReactionPeer != null ? MessageObject.getPeerId(relayReactionPeer) : UserConfig.getInstance(currentAccount).getClientUserId();
+        int maxReactionsCount = MessagesController.getInstance(relayReactionAccount >= 0 ? relayReactionAccount : currentAccount).getMaxUserReactionsCount();
 
         if (!choosenReactions.isEmpty() && choosenReactions.contains(newReaction)) {
             if (newReaction != null) {
@@ -12852,7 +12857,7 @@ public class MessageObject {
             }
             if (messageOwner.reactions.can_see_list) {
                 for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == UserConfig.getInstance(currentAccount).getClientUserId() && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
+                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == selfReactionPeerId && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
                         messageOwner.reactions.recent_reactions.remove(i);
                         i--;
                     }
@@ -12882,7 +12887,7 @@ public class MessageObject {
 
             if (messageOwner.reactions.can_see_list) {
                 for (int i = 0; i < messageOwner.reactions.recent_reactions.size(); i++) {
-                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == UserConfig.getInstance(currentAccount).getClientUserId() && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
+                    if (MessageObject.getPeerId(messageOwner.reactions.recent_reactions.get(i).peer_id) == selfReactionPeerId && ReactionsUtils.compare(messageOwner.reactions.recent_reactions.get(i).reaction, visibleReaction)) {
                         messageOwner.reactions.recent_reactions.remove(i);
                         i--;
                     }
@@ -12914,7 +12919,9 @@ public class MessageObject {
 
         if (messageOwner.reactions.can_see_list || (messageOwner.dialog_id > 0 && maxReactionsCount > 1)) {
             TLRPC.TL_messagePeerReaction action = new TLRPC.TL_messagePeerReaction();
-            if (messageOwner.isThreadMessage && messageOwner.fwd_from != null) {
+            if (relayReactionPeer != null) {
+                action.peer_id = relayReactionPeer;
+            } else if (messageOwner.isThreadMessage && messageOwner.fwd_from != null) {
                 action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getFromChatId());
             } else {
                 action.peer_id = MessagesController.getInstance(currentAccount).getSendAsSelectedPeer(getDialogId());

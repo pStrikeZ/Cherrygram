@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- pStrikeZ Mod Main Entry -->
+    <string name="PSZ_ModTitle">pStrikeZ Mod</string>
+    <string name="PSZ_ModDesc">Regex filters, Comment Relay, FixupX Instant View</string>
+    <string name="PSZ_ModSectionHeader">pStrikeZ Mod</string>
+
+    <!-- Module 1: Regex Filters -->
+    <string name="PSZ_RegexFilters">Regex Filters</string>
+    <string name="PSZ_RegexFiltersDesc">Hide messages matching regex rules</string>
+    <string name="PSZ_RegexFiltersChatTitle">Chat Regex Filters</string>
+    <string name="PSZ_RegexFiltersEnable">Enable Regex Filters</string>
+    <string name="PSZ_RegexFiltersSkipCanDelete">Skip Shared Filters (Can Delete)</string>
+    <string name="PSZ_RegexFiltersSkipCanDeleteDesc">Skip global rules in groups/channels where you have delete message permission. Per-chat rules and blocked user hiding still apply.</string>
+    <string name="PSZ_RegexFiltersHideBlocked">Hide Messages from Blocked Users</string>
+    <string name="PSZ_RegexFiltersGlobalRules">Global Rules</string>
+    <string name="PSZ_RegexFiltersChatRules">Rules for This Chat</string>
+    <string name="PSZ_RegexFiltersAddRule">Add Rule</string>
+    <string name="PSZ_RegexFiltersEditRule">Edit Rule</string>
+    <string name="PSZ_RegexFiltersDeleteRule">Delete Rule</string>
+    <string name="PSZ_RegexFiltersPatternHint">Regular expression pattern</string>
+    <string name="PSZ_RegexFiltersCaseInsensitive">Case Insensitive</string>
+    <string name="PSZ_RegexFiltersReversed">Reversed (Hide if NOT matching)</string>
+    <string name="PSZ_RegexFiltersRuleEnabled">Enabled</string>
+    <string name="PSZ_RegexFiltersInvalidRegex">Invalid regular expression</string>
+    <string name="PSZ_RegexFiltersEmpty">No regex rules yet</string>
+    <string name="PSZ_RegexFiltersFlagsCase">Case-insensitive</string>
+    <string name="PSZ_RegexFiltersFlagsReversed">Reversed</string>
+    <string name="PSZ_RegexFiltersFlagsDisabled">Disabled</string>
+    <string name="PSZ_RegexFiltersHiddenPreview">Hidden message</string>
+
+    <!-- Module 2: Comment Relay -->
+    <string name="PSZ_CommentRelay">Comment Relay</string>
+    <string name="PSZ_CommentRelayDesc">Send channel comments via a relay alt account</string>
+    <string name="PSZ_CommentRelayAccounts">Accounts</string>
+    <string name="PSZ_CommentRelayMainAccount">Main Account</string>
+    <string name="PSZ_CommentRelayAltAccount">Relay Account</string>
+    <string name="PSZ_CommentRelayNotSet">Not selected</string>
+    <string name="PSZ_CommentRelaySameAccountError">Main account and relay account cannot be the same</string>
+    <string name="PSZ_CommentRelayOptions">Options</string>
+    <string name="PSZ_CommentRelayEnable">Enable Comment Relay</string>
+    <string name="PSZ_CommentRelayAutoComments">Auto-Cover Public Comments</string>
+    <string name="PSZ_CommentRelayOnlyJoinToSend">Only When Join Required</string>
+    <string name="PSZ_CommentRelaySkipAdminGroups">Skip Managed Groups</string>
+    <string name="PSZ_CommentRelayOnlyRightInComments">Only Right-Align in Comments</string>
+    <string name="PSZ_CommentRelayShowAltName">Show Alt Name in Bubble</string>
+    <string name="PSZ_CommentRelayStatusLogs">Status &amp; Logs</string>
+    <string name="PSZ_CommentRelayViewLogs">View Recent Logs</string>
+    <string name="PSZ_CommentRelayNoLogs">No logs recorded yet</string>
+    <string name="PSZ_CommentRelayPlaceholder">Relay a message…</string>
+    <string name="PSZ_CommentRelayJoinAsAlt">Join group as alt account</string>
+    <string name="PSZ_CommentRelayApplyAsAlt">Apply to join group as alt account</string>
+    <string name="PSZ_CommentRelayApplySentAsAlt">Request sent as alt account</string>
+    <string name="PSZ_CommentRelayJoiningAsAlt">Joining as alt account…</string>
+    <string name="PSZ_CommentRelayJoinedAsAlt">Joined group as alt account</string>
+    <string name="PSZ_CommentRelayMainAccountSubtitle">Main Account</string>
+    <string name="PSZ_CommentRelayAltAccountSubtitle">Relay Account</string>
+
+    <!-- Module 3: FixupX Instant View -->
+    <string name="PSZ_TwitterFixupxIv">X / Twitter FixupX Instant View</string>
+    <string name="PSZ_TwitterFixupxIvDesc">Open X / Twitter links via i.fixupx.com Instant View</string>
+    <string name="PSZ_FixupxLoadingIv">Loading Instant View…</string>
+
+    <!-- Archived Chats Counter -->
+    <string name="PSZ_ArchiveHideCounter">Hide Counter</string>
+    <string name="PSZ_ArchiveShowCounter">Show Counter</string>
+</resources>
