@@ -63,19 +63,32 @@ android {
 //        localeFilters += ["zz"]
     }
 
+    def localSignProps = new Properties()
+    def localSignPropsFile = rootProject.file('local.properties')
+    if (localSignPropsFile.exists()) {
+        localSignPropsFile.withInputStream { localSignProps.load(it) }
+    }
+    def customStorePath = System.getenv('KEYSTORE_PATH') ?: localSignProps.getProperty('signing.storeFile')
+    def customStoreFile = customStorePath ? file(customStorePath) : file('../Your_Key.jks')
+    def customStorePass = System.getenv('KEYSTORE_PASSWORD') ?: localSignProps.getProperty('signing.storePassword') ?: 'Your_Password'
+    def customKeyAlias = System.getenv('KEY_ALIAS') ?: localSignProps.getProperty('signing.keyAlias') ?: 'Your_Alias'
+    def customKeyPass = System.getenv('KEY_PASSWORD') ?: localSignProps.getProperty('signing.keyPassword') ?: 'Your_Password'
+
     signingConfigs {
         debug {
-            storeFile file('../Your_Key.jks')
-            storePassword 'Your_Password'
-            keyAlias 'Your_Alias'
-            keyPassword 'Your_Password'
+            if (customStoreFile.exists()) {
+                storeFile customStoreFile
+                storePassword customStorePass
+                keyAlias customKeyAlias
+                keyPassword customKeyPass
+            }
         }
 
         release {
-            storeFile file('../Your_Key.jks')
-            storePassword 'Your_Password'
-            keyAlias 'Your_Alias'
-            keyPassword 'Your_Password'
+            storeFile customStoreFile
+            storePassword customStorePass
+            keyAlias customKeyAlias
+            keyPassword customKeyPass
         }
     }
 
@@ -89,7 +102,9 @@ android {
         debug {
             debuggable true
             jniDebuggable true
-            signingConfig signingConfigs.release
+            if (customStoreFile.exists()) {
+                signingConfig signingConfigs.debug
+            }
 //            applicationIdSuffix ".beta"
             minifyEnabled false
             shrinkResources false
@@ -147,7 +162,11 @@ android {
         afat {
             ndk {
                 //noinspection ChromeOsAbiSupport
-                abiFilters "armeabi-v7a", "arm64-v8a"/*, "x86", "x86_64"*/
+                if (project.hasProperty('arm64Only') && project.property('arm64Only').toString().toBoolean()) {
+                    abiFilters "arm64-v8a"
+                } else {
+                    abiFilters "armeabi-v7a", "arm64-v8a"/*, "x86", "x86_64"*/
+                }
             }
             sourceSets.debug {
                 manifest.srcFile '../TMessagesProj/config/debug/AndroidManifest_SDK23.xml'
@@ -168,7 +187,7 @@ android {
         minSdk 24
         targetSdk 36
         versionName APP_VERSION_NAME
-        ndkVersion "27.2.12479018"
+        ndkVersion "28.0.13004108"
 
         multiDexEnabled true
 
@@ -215,7 +234,11 @@ android {
 
 static def loadEnv(filePath) {
     def env = [:]
-    Files.lines(Paths.get(filePath)).each { line ->
+    def p = Paths.get(filePath)
+    if (!Files.exists(p)) {
+        return env
+    }
+    Files.lines(p).each { line ->
         if (line && !line.startsWith("#")) {
             def (key, value) = line.split('=', 2)
             env[key.trim()] = value?.trim()

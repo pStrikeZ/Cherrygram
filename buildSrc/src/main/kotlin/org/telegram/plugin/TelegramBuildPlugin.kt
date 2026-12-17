@@ -26,6 +26,7 @@ class TelegramBuildPlugin : Plugin<Project> {
 
                     project.fileTree("src/main/res-cherrygram") {
                         include("values-*/cg_strings.xml")
+                        include("values-*/pstrikez_strings.xml")
                     }
                 )
 

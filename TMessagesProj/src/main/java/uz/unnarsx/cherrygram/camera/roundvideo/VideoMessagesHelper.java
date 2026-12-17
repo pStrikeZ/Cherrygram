@@ -19,6 +19,10 @@ import uz.unnarsx.cherrygram.core.configs.CherrygramCameraConfig;
 
 public class VideoMessagesHelper {
 
+    public static final float CIRCLE_MIN_TOP_MARGIN_DP = 16f;
+    public static final float ZOOM_SLIDER_MIN_GAP_DP = 16f;
+    public static final float CIRCLE_MIN_FIT_SCALE = 0.5f;
+
     public CameraXController cameraXController;
     private final CameraXController.CameraLifecycle camLifecycle = new CameraXController.CameraLifecycle();
 

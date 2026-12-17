@@ -160,7 +160,7 @@ android {
         minSdk 24
         targetSdk 36
         versionName APP_VERSION_NAME
-        ndkVersion "27.2.12479018"
+        ndkVersion "28.0.13004108"
 
         multiDexEnabled true
 
@@ -207,7 +207,11 @@ android {
 
 static def loadEnv(filePath) {
     def env = [:]
-    Files.lines(Paths.get(filePath)).each { line ->
+    def p = Paths.get(filePath)
+    if (!Files.exists(p)) {
+        return env
+    }
+    Files.lines(p).each { line ->
         if (line && !line.startsWith("#")) {
             def (key, value) = line.split('=', 2)
             env[key.trim()] = value?.trim()

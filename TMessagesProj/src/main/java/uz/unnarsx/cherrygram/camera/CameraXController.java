@@ -89,6 +89,14 @@ public class CameraXController implements CherryZoomSliderView.ZoomController {
 
     }
 
+    public void setOnLensSwitchStarted(Runnable runnable) {
+
+    }
+
+    public void setOnLensSettled(Runnable runnable) {
+
+    }
+
     public boolean isFrontface() {
         return false;
     }

@@ -177,7 +177,7 @@ kotlin {
 android {
     compileSdk 36
     buildToolsVersion '36.0.0'
-    ndkVersion "27.2.12479018"
+    ndkVersion "28.0.13004108"
 
 
     externalNativeBuild {
@@ -225,8 +225,30 @@ android {
                 version '3.22.1'
                 arguments '-DANDROID_STL=c++_static', '-DANDROID_PLATFORM=android-24', '-DCG_DEV_BUILD=OFF' //, '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON'
                 targets 'tmessages.49', 'twidget'
+                if (project.hasProperty('arm64Only') && project.property('arm64Only').toString().toBoolean()) {
+                    abiFilters 'arm64-v8a'
+                }
             }
         }
+        if (project.hasProperty('arm64Only') && project.property('arm64Only').toString().toBoolean()) {
+            ndk {
+                abiFilters 'arm64-v8a'
+            }
+        }
+
+        def localProps = new Properties()
+        def localPropsFile = rootProject.file('local.properties')
+        if (localPropsFile.exists()) {
+            localPropsFile.withInputStream { localProps.load(it) }
+        }
+        def tgAppIdStr = (System.getenv('TG_APP_ID') ?: localProps.getProperty('tg.appId') ?: '').trim()
+        def tgAppIdVal = tgAppIdStr.isInteger() ? tgAppIdStr.toInteger() : 12345678
+        def tgAppHashVal = (System.getenv('TG_APP_HASH') ?: localProps.getProperty('tg.appHash') ?: 'abcdefg').trim()
+        if (tgAppHashVal.isEmpty()) {
+            tgAppHashVal = 'abcdefg'
+        }
+        buildConfigField "int", "TG_APP_ID", "${tgAppIdVal}"
+        buildConfigField "String", "TG_APP_HASH", "\"${tgAppHashVal}\""
 
         def cherryVersion = project.getProperty("APP_VERSION_NAME_CHERRY")
         def sourceCodeVersion = project.getProperty("APP_VERSION_CODE_SOURCE")

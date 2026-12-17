@@ -162,4 +162,62 @@ public class MessageMenuHelper extends BaseController {
         return false;
     }
 
+    public static final long LONG_PRESS_DURATION = 400L;
+
+    public static boolean useNativeBlur() {
+        return false;
+    }
+
+    public boolean openMenuByLongPress() {
+        return false;
+    }
+
+    public long getLongPressDuration() {
+        return LONG_PRESS_DURATION;
+    }
+
+    public void activatePress(View view) {
+    }
+
+    public void releasePress(View view) {
+    }
+
+    public void setMessagePressed(View view, boolean pressed) {
+    }
+
+    public boolean applyPressScale(Canvas canvas, ChatMessageCell cell) {
+        return false;
+    }
+
+    public boolean onChatListTouchEvent(android.view.MotionEvent ev) {
+        return false;
+    }
+
+    public boolean takeChatListCancel() {
+        return false;
+    }
+
+    public boolean checkMenuTextSelectionTap(android.view.MotionEvent ev) {
+        return false;
+    }
+
+    public void hideMessageView(
+            View originalCell,
+            ChatActivity chatActivity,
+            ChatActivity.ChatActivityAdapter chatAdapter,
+            Activity parentActivity,
+            boolean hide
+    ) {
+    }
+
+    public void hideMessageView(
+            View originalCell,
+            ChatActivity chatActivity,
+            ChatActivity.ChatActivityAdapter chatAdapter,
+            Activity parentActivity,
+            boolean hide,
+            boolean animated
+    ) {
+    }
+
 }

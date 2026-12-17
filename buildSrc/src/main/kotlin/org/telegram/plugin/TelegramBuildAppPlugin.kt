@@ -73,9 +73,11 @@ class TelegramBuildAppPlugin : Plugin<Project> {
 
                     telegramModule.fileTree("src/main/res-cherrygram/values") {
                         include("cg_strings.xml")
+                        include("pstrikez_strings.xml")
                     },
                     project.fileTree("src/main/res-cherrygram/values") {
                         include("cg_strings.xml")
+                        include("pstrikez_strings.xml")
                     }
                 )
 
@@ -89,9 +91,11 @@ class TelegramBuildAppPlugin : Plugin<Project> {
 
                     telegramModule.fileTree("src/main/res-cherrygram") {
                         include("values-*/cg_strings.xml")
+                        include("values-*/pstrikez_strings.xml")
                     },
                     project.fileTree("src/main/res-cherrygram") {
                         include("values-*/cg_strings.xml")
+                        include("values-*/pstrikez_strings.xml")
                     }
                 )
 

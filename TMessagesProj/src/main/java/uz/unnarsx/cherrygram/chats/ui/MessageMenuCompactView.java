@@ -32,6 +32,22 @@ public class MessageMenuCompactView extends LinearLayout {
         super(chatActivity.getContext());
     }
 
+    public MessageMenuCompactView(
+            ChatActivity chatActivity,
+            MessageObject selectedObject,
+            int optionsCount,
+            boolean allowReply,
+            boolean allowReplyDirectly,
+            boolean allowEdit,
+            boolean allowForward,
+            boolean allowCopy,
+            boolean allowCopyPhoto,
+            boolean allowCopyLink,
+            boolean allowDelete
+    ) {
+        super(chatActivity.getContext());
+    }
+
     public static boolean allowCompactStyle() {
         return false;
     }
