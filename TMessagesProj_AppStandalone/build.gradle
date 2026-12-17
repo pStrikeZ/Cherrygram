@@ -157,9 +157,7 @@ android {
         afat {
             ndk {
                 //noinspection ChromeOsAbiSupport
-                if (project.hasProperty('arm64Only') && project.property('arm64Only').toString().toBoolean()) {
-                    abiFilters "arm64-v8a"
-                } else {
+                if (!(project.hasProperty('arm64Only') && project.property('arm64Only').toString().toBoolean())) {
                     abiFilters "armeabi-v7a", "arm64-v8a"/*, "x86", "x86_64"*/
                 }
             }
