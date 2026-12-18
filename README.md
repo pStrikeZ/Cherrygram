@@ -1,62 +1,61 @@
-# 🍒 Cherrygram
+# 🍒 Cherrygram (pStrikeZ Mod)
 
-Cherrygram is a third-party Telegram client with not many but useful modifications.
+A personal fork of [Cherrygram](https://github.com/arsLan4k1390/Cherrygram) (based on the open-source `main_Reproducible_Builds` branch) with independent quality-of-life modules ported from [AyuGram (pStrikeZ Mod)](https://github.com/pStrikeZ/AyuGramDesktop) and a GitHub Actions Standalone APK build pipeline.
 
-This is an unofficial fork of the original [Telegram App for Android](https://github.com/DrKLO/Telegram).
+## Features
 
-This repo contains the official source code for [Telegram App for Android](https://play.google.com/store/apps/details?id=org.telegram.messenger).
+### pStrikeZ Mod Additions
 
-## Current Maintainers
+- **Account Relay** (`Cherrygram Preferences -> pStrikeZ Mod -> Account Relay`)
+  - Decentralized multi-account relay across all supergroups (including channel comment sections) and signed broadcast channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
+  - Relays text, media, stickers (resolving sticker set `short_name`), GIFs / documents / photos (with automatic download and cross-account re-upload fallback), voice/video notes, albums, edits, deletes, reactions (with optimistic sender-account avatars and `chosen` highlights), bot inline callback buttons (such as anonymous-admin `Prove Identity`), sender-account read receipts (`✓✓` and `Seen by` participants), in-chat swipe/double-tap/context-menu replies, and typing suppression.
+  - Unified persistent Send-As switcher merges all eligible logged-in accounts (preserving individual avatars/names for multiple anonymous admins and filtering alt channels by real server-side Premium), shows `Join group` / `Apply to join group` with confirmation dialogs for joinable unjoined accounts (hiding non-joinable accounts in private groups and unjoined viewer channels), allows choosing which account to join from the bottom join button, and adapts the compose placeholder (`Relay a message…` / `Relay anonymously…`).
+  - Configurable `Right-Align Relayed Messages` toggle and a linked `Show Sender Name in Bubble` toggle.
+- **Regex Filters** (`Cherrygram Preferences -> pStrikeZ Mod -> Regex Filters`)
+  - Completely hides matched messages without leaving placeholder bubbles, and masks matched previews in the chat list (`Hidden message`).
+  - Supports global rules, per-chat rules (accessible directly from the chat menu), case-insensitive & reversed matching, live regex validation, `Skip Shared Filters (Can Delete)` for chats where you have delete-message permissions, and `Hide Messages from Blocked Users` (with automatic cold-start blocked peer loading).
+- **X / Twitter FixupX Instant View** (`Cherrygram Preferences -> pStrikeZ Mod`)
+  - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit `INSTANT VIEW` button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and smooth browser fallback.
+- **Archived Chats Unread Counter Toggle**
+  - Long-press `Archived Chats` (in either the chat list or the main menu) to hide/show the archive unread counter.
+- **Commit Hash in Version Display**
+  - Displays `v<version>-<short_sha>` in Settings and About screens.
 
-- [arsLan4k1390](https://github.com/arsLan4k1390)
-- You? :)
+## Downloads
 
-## Contributors
+Prebuilt Standalone APKs (`arm64-v8a` / universal) are built via GitHub Actions — grab them from the [Actions](https://github.com/pStrikeZ/Cherrygram/actions) artifacts or [Releases](https://github.com/pStrikeZ/Cherrygram/releases) page.
 
-- [arsLan4k1390](https://github.com/arsLan4k1390)
+## Building Locally
 
+Requires JDK 17, Android SDK 36 (`build-tools;36.0.0`), Android NDK `28.0.13004108`, and CMake `3.22.1`.
 
-## Discussion
-
-Join the [Cherrygram official channel](https://t.me/cherrygram)
-
-Join the [Cherrygram official group](https://t.me/CherrygramSupport)
-
-
-## API, Protocol documentation
-
-Telegram API manuals: https://core.telegram.org/api
-
-MTproto protocol manuals: https://core.telegram.org/mtproto
-
-
-## Compilation Guide
-
-You will require Android Studio 2025.1.4, Android NDK 27.2.12479018 and Android SDK 36.
-
-1. Clone the Cherrygram source code with its submodules:
+1. Clone the repository with submodules:
    ```bash
-   git clone --recursive --shallow-submodules https://github.com/arslan4k1390/Cherrygram.git Cherrygram
+   git clone --recursive --shallow-submodules -b pstrikez-mod https://github.com/pStrikeZ/Cherrygram.git
    ```
-   In case you forgot the `--recursive` flag, change to the `Telegram` directory and run:
+2. Create `local.properties` in the project root (gitignored):
+   ```properties
+   sdk.dir=/path/to/Android/Sdk
+   tg.appId=YOUR_APP_ID
+   tg.appHash=YOUR_APP_HASH
+   signing.storeFile=/path/to/your_keystore.jks
+   signing.storePassword=YOUR_STORE_PASSWORD
+   signing.keyAlias=YOUR_KEY_ALIAS
+   signing.keyPassword=YOUR_KEY_PASSWORD
+   ```
+   (In CI, these are supplied via `TG_APP_ID`, `TG_APP_HASH`, `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.)
+3. Place your Firebase `google-services.json` in `TMessagesProj/`, `TMessagesProj_App/`, and `TMessagesProj_AppStandalone/`.
+4. Build Standalone APK (`-Parm64Only=true` for faster single-ABI builds):
    ```bash
-   git submodule init && git submodule update --init --recursive --depth=1
+   ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone -Parm64Only=true
    ```
-2. Switch to `main_Reproducible_Builds` branch and follow the instructions listed in `README.md`
-3. Fill out storeFile, storePassword, keyAlias, keyPassword in all module build.gradle files (TMessagesProj_App, TMessagesProj_AppHuawei, TMessagesProj_AppStandalone) to sign your app.
-4. Go to https://console.firebase.google.com/, create two android apps with application IDs uz.unnarsx.cherrygram and uz.unnarsx.cherrygram.beta, enable Firebase Messaging and download `google-services.json`, which should be copied into `TMessagesProj` folder.
-5. Open the project in the Studio (note that it should be opened, NOT imported).
-6. Fill out values in `TMessagesProj/src/main/java/uz/unnarsx/cherrygram/Extra.kt` – each variable contains a link explaining where to get the required data.
-7. You are ready to compile and use Cherrygram.
 
+## Upstream & Thanks
 
-## Thanks to:
-- [Catogram](https://github.com/Catogram/Catogram) and [Nekogram](https://gitlab.com/Nekogram/Nekogram)
-- [exteraGram](https://github.com/exteraSquad/exteraGram) and [OwlGram](https://github.com/OwlGramDev/OwlGram)
-- [Telegraher](https://github.com/nikitasius/Telegraher) and [Telegram Monet](https://github.com/c3r5b8/Telegram-Monet)
-
+- Upstream [Cherrygram](https://github.com/arsLan4k1390/Cherrygram) by [arsLan4k1390](https://github.com/arsLan4k1390)
+- [Telegram for Android](https://github.com/DrKLO/Telegram)
+- [Catogram](https://github.com/Catogram/Catogram), [Nekogram](https://gitlab.com/Nekogram/Nekogram), [exteraGram](https://github.com/exteraSquad/exteraGram), [OwlGram](https://github.com/OwlGramDev/OwlGram), [Telegraher](https://github.com/nikitasius/Telegraher), and [Telegram Monet](https://github.com/c3r5b8/Telegram-Monet)
 
 ## License
 
-Cherrygram is licensed under the [GNU General Public License v3.0 or later](LICENSE), with [additional terms](ADDITIONAL_TERMS.md)
-about attribution and the use of the Cherrygram name, logos and app icons.
+Cherrygram is licensed under the [GNU General Public License v3.0 or later](LICENSE), with [additional terms](ADDITIONAL_TERMS.md) about attribution and the use of the Cherrygram name, logos and app icons.

@@ -87,6 +87,13 @@ object CGResourcesHelper {
     }
 
     @JvmStatic
+    fun getCherryDisplayVersion() : String {
+        val hash = BuildConfig.GIT_COMMIT_HASH
+        val shortHash = if (hash.length >= 7) hash.substring(0, 7) else hash
+        return if (shortHash.isNotEmpty()) "${getCherryVersion()}-$shortHash" else getCherryVersion()
+    }
+
+    @JvmStatic
     fun getSourceCodeVersion() : String {
         return BuildConfig.BUILD_SOURCE_CODE_VERSION
     }
@@ -98,7 +105,7 @@ object CGResourcesHelper {
 
     @JvmStatic
     fun getAboutString(): String {
-        return getAppName() + " v" + getCherryVersion() + " (" + getAbiCode() + ")" +
+        return getAppName() + " v" + getCherryDisplayVersion() + " (" + getAbiCode() + ")" +
                     "\n" +
                     "Based on Telegram v" + BuildVars.BUILD_VERSION_STRING + " (" + getSourceCodeVersion() + ")" +
                     "\n" +
