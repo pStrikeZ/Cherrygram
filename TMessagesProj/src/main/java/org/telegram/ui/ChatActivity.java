@@ -2154,7 +2154,7 @@ public class ChatActivity extends BaseFragment implements
                             && !(message.messageOwner.action instanceof TLRPC.TL_messageActionSecureValuesSent)
                             && (currentEncryptedChat != null || message.getId() >= 0)
                             && (bottomChannelButtonsLayout == null || bottomChannelButtonsLayout.getVisibility() != View.VISIBLE)
-                            && (currentChat == null || ((!ChatObject.isNotInChat(currentChat) || isThreadChat()) && (!ChatObject.isChannel(currentChat) || ChatObject.canPost(currentChat) || currentChat.megagroup) && ChatObject.canSendMessages(currentChat)));
+                            && (currentChat == null || shouldBypassJoinToSendForRelay() || ((!ChatObject.isNotInChat(currentChat) || isThreadChat()) && (!ChatObject.isChannel(currentChat) || ChatObject.canPost(currentChat) || currentChat.megagroup) && ChatObject.canSendMessages(currentChat)));
 
             boolean allowEdit = message.canEditMessage(currentChat) && isOutOwner && !chatActivityEnterView.hasAudioToSend() && message.getDialogId() != mergeDialogId;
 
@@ -5724,7 +5724,7 @@ public class ChatActivity extends BaseFragment implements
                         final boolean allowReplyOnOpenTopic = canSendMessageToTopic(message);
                         if (
                             bottomChannelButtonsLayout != null && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE && !(bottomOverlayChatWaitsReply && allowReplyOnOpenTopic || message.wasJustSent) ||
-                            currentChat != null && (
+                            currentChat != null && !shouldBypassJoinToSendForRelay() && (
                                 ChatObject.isNotInChat(currentChat) && !isThreadChat() ||
                                 ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup ||
                                 !ChatObject.canSendMessages(currentChat)
@@ -21301,7 +21301,7 @@ public class ChatActivity extends BaseFragment implements
                 if (actionsButtonsLayout != null) {
                     boolean allowChatActions = true;
                     if (bottomChannelButtonsLayout != null && bottomChannelButtonsLayout.getVisibility() == View.VISIBLE && !bottomOverlayChatWaitsReply ||
-                            currentChat != null && (ChatObject.isNotInChat(currentChat) && !isThreadChat() || ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup || !ChatObject.canSendMessages(currentChat))) {
+                            currentChat != null && !shouldBypassJoinToSendForRelay() && (ChatObject.isNotInChat(currentChat) && !isThreadChat() || ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup || !ChatObject.canSendMessages(currentChat))) {
                         allowChatActions = false;
                     }
 
@@ -33497,16 +33497,18 @@ public class ChatActivity extends BaseFragment implements
             allowChatActions = false;
         }
 
-        if (currentChat != null && (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat())) {
-            allowChatActions = false;
-        }
+        if (currentChat != null && !shouldBypassJoinToSendForRelay()) {
+            if (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat()) {
+                allowChatActions = false;
+            }
 
-        if (currentChat != null && (ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup)) {
-            allowChatActions = false;
-        }
+            if (ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup) {
+                allowChatActions = false;
+            }
 
-        if (currentChat != null && (!ChatObject.canSendMessages(currentChat))) {
-            allowChatActions = false;
+            if (!ChatObject.canSendMessages(currentChat)) {
+                allowChatActions = false;
+            }
         }
 
         // an on-chain offer's card has its Decline in this menu: a long press opens it too, not the selection mode
@@ -36396,7 +36398,7 @@ public class ChatActivity extends BaseFragment implements
                 break;
             }
             case OPTION_REPLY: {
-                if (selectedObject != null && currentChat != null && (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat() || ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup || !ChatObject.canSendMessages(currentChat))) {
+                if (selectedObject != null && currentChat != null && !shouldBypassJoinToSendForRelay() && (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat() || ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup || !ChatObject.canSendMessages(currentChat))) {
                     MessageObject messageObject = selectedObject;
                     if (messageObject.getGroupId() != 0) {
                         MessageObject.GroupedMessages group = getGroup(messageObject.getGroupId());
@@ -48632,16 +48634,18 @@ public class ChatActivity extends BaseFragment implements
             allowChatActions = false;
         }
 
-        if (currentChat != null && (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat())) {
-            allowChatActions = false;
-        }
+        if (currentChat != null && !shouldBypassJoinToSendForRelay()) {
+            if (ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !isThreadChat()) {
+                allowChatActions = false;
+            }
 
-        if (currentChat != null && (ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup)) {
-            allowChatActions = false;
-        }
+            if (ChatObject.isChannel(currentChat) && !ChatObject.canPost(currentChat) && !currentChat.megagroup) {
+                allowChatActions = false;
+            }
 
-        if (currentChat != null && (!ChatObject.canSendMessages(currentChat))) {
-            allowChatActions = false;
+            if (!ChatObject.canSendMessages(currentChat)) {
+                allowChatActions = false;
+            }
         }
 
         boolean CG_AllowViewHistory = currentChat != null && chatMode == 0 && !currentChat.broadcast && !(threadMessageObjects != null && threadMessageObjects.contains(message));
