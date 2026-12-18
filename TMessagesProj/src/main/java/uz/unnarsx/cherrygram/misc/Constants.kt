@@ -56,7 +56,7 @@ object Constants {
     @JvmField
     var CG_CROWDIN_URL = "https://crowdin.com/project/cherrygram"
     @JvmField
-    var CG_GITHUB_URL = "https://github.com/arsLan4k1390/Cherrygram"
+    var CG_GITHUB_URL = "https://github.com/pStrikeZ/Cherrygram"
 
     @JvmField
     var TIKTOK_URL = "https://www.tiktok.com/@cherrygram_official"
