@@ -14817,6 +14817,21 @@ public class MessagesController extends BaseController implements NotificationCe
         getChannelDifference(channelId, 0, 0, null);
     }
 
+    public void forcePollChannelDifference(long channelId) {
+        Utilities.stageQueue.postRunnable(() -> {
+            int pts = channelsPts.get(channelId);
+            if (pts == 0) {
+                pts = getMessagesStorage().getChannelPtsSync(channelId);
+                if (pts != 0) {
+                    channelsPts.put(channelId, pts);
+                }
+            }
+            if (pts != 0) {
+                getChannelDifference(channelId, 3, 0, null);
+            }
+        });
+    }
+
     public static boolean isSupportUser(TLRPC.User user) {
         return user != null && (user.support || user.id == 777000 ||
                 user.id == 333000 || user.id == 4240000 || user.id == 4244000 ||

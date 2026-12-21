@@ -1070,6 +1070,7 @@ object CommentRelayController {
 
         val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
         appendLog("relay send chat=$chatId via acc=$targetAcc")
+        watchRelayedSendAndRefresh(viewerAccount, targetAcc, chatId)
         resolveAltChannel(targetAcc, chatId, origin) { ok, err ->
             if (!ok) {
                 val code = formatError(err ?: "CHANNEL_PRIVATE")
@@ -1086,6 +1087,74 @@ object CommentRelayController {
             }
         }
         return true
+    }
+
+    private fun watchRelayedSendAndRefresh(viewerAccount: Int, targetAcc: Int, chatId: Long) {
+        val targetDialogId = -chatId
+        val targetNc = NotificationCenter.getInstance(targetAcc)
+        var done = false
+        val observer = object : NotificationCenter.NotificationCenterDelegate {
+            override fun didReceivedNotification(id: Int, account: Int, vararg args: Any?) {
+                if (done || args.size < 4) return
+                val newId = (args[1] as? Int) ?: return
+                val dlgId = (args[3] as? Long) ?: return
+                if (dlgId != targetDialogId || newId <= 0) return
+                done = true
+                targetNc.removeObserver(this, NotificationCenter.messageReceivedByServer)
+                refreshViewerAfterRelay(viewerAccount, chatId, newId)
+            }
+        }
+        AndroidUtilities.runOnUIThread {
+            targetNc.addObserver(observer, NotificationCenter.messageReceivedByServer)
+        }
+        AndroidUtilities.runOnUIThread({
+            if (!done) {
+                done = true
+                targetNc.removeObserver(observer, NotificationCenter.messageReceivedByServer)
+                MessagesController.getInstance(viewerAccount).forcePollChannelDifference(chatId)
+            }
+        }, 15000L)
+    }
+
+    private fun refreshViewerAfterRelay(viewerAccount: Int, chatId: Long, newMsgId: Int) {
+        val viewerMc = MessagesController.getInstance(viewerAccount)
+        viewerMc.forcePollChannelDifference(chatId)
+        val viewerChat = viewerMc.getChat(chatId)
+        if (newMsgId > 0 && viewerChat != null && ChatObject.isNotInChat(viewerChat)) {
+            val req = TLRPC.TL_channels_getMessages()
+            req.channel = viewerMc.getInputChannel(chatId)
+            req.id.add(newMsgId)
+            ConnectionsManager.getInstance(viewerAccount).sendRequest(req) { response, error ->
+                if (error != null || response !is TLRPC.messages_Messages) return@sendRequest
+                AndroidUtilities.runOnUIThread {
+                    viewerMc.putUsers(response.users, false)
+                    viewerMc.putChats(response.chats, false)
+                    val usersMap = androidx.collection.LongSparseArray<TLRPC.User>()
+                    for (u in response.users) {
+                        if (u != null) usersMap.put(u.id, u)
+                    }
+                    val chatsMap = androidx.collection.LongSparseArray<TLRPC.Chat>()
+                    for (c in response.chats) {
+                        if (c != null) chatsMap.put(c.id, c)
+                    }
+                    val objects = ArrayList<MessageObject>()
+                    for (m in response.messages) {
+                        if (m == null || m is TLRPC.TL_messageEmpty) continue
+                        m.dialog_id = -chatId
+                        objects.add(MessageObject(viewerAccount, m, usersMap, chatsMap, true, true))
+                    }
+                    if (objects.isNotEmpty()) {
+                        NotificationCenter.getInstance(viewerAccount).postNotificationName(
+                            NotificationCenter.didReceiveNewMessages,
+                            -chatId,
+                            objects,
+                            false,
+                            0
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun downloadAndRun(
@@ -1324,6 +1393,7 @@ object CommentRelayController {
                         showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastEditFailed, formatError(error.text)))
                     } else if (resp is TLRPC.Updates) {
                         MessagesController.getInstance(senderAcc).processUpdates(resp, false)
+                        MessagesController.getInstance(viewerAccount).forcePollChannelDifference(chatId)
                     }
                 }
             }
@@ -1367,6 +1437,8 @@ object CommentRelayController {
                     if (error != null) {
                         appendLog("deleteMessages error=${error.text}")
                         showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastDeleteFailed, formatError(error.text)))
+                    } else {
+                        MessagesController.getInstance(viewerAccount).forcePollChannelDifference(chatId)
                     }
                 }
             }
@@ -1427,6 +1499,7 @@ object CommentRelayController {
                         showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastReactionFailed, formatError(error.text)))
                     } else if (resp is TLRPC.Updates) {
                         MessagesController.getInstance(targetAcc).processUpdates(resp, false)
+                        MessagesController.getInstance(viewerAccount).forcePollChannelDifference(chatId)
                     }
                     callback?.run()
                 }
