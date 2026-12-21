@@ -331,6 +331,120 @@ object CGMessageMenuInjector {
         icons.add(index, R.drawable.menu_reply)
     }
 
+    fun injectRepeatMessage(
+        chatActivity: ChatActivity,
+        message: MessageObject,
+        items: ArrayList<CharSequence?>,
+        options: ArrayList<Int?>,
+        icons: ArrayList<Int?>
+    ) {
+        if (!uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.repeatMessage) return
+        if (message.isSponsored || message.id <= 0 || message.isSending || message.isSendError) return
+        if (message.messageOwner == null || message.messageOwner.action != null || message.isSecretMedia) return
+        if (chatActivity.chatMode == ChatActivity.MODE_SCHEDULED || chatActivity.chatActivityEnterView == null) return
+
+        val currentChat = chatActivity.currentChat
+        if (currentChat != null) {
+            if (ChatObject.isChannelAndNotMegaGroup(currentChat)) return
+            val topicRoot = chatActivity.threadMessageObject?.id?.toLong() ?: 0L
+            val relayAllowed = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.shouldBypassJoinToSend(
+                chatActivity.currentAccount, currentChat, topicRoot
+            )
+            if (!relayAllowed && ((ChatObject.isNotInChat(currentChat) && !ChatObject.isMonoForum(currentChat) && !chatActivity.isThreadChat) || !ChatObject.canSendMessages(currentChat))) {
+                return
+            }
+        }
+
+        val anchor = options.indexOf(ChatActivity.OPTION_FORWARD).takeIf { it >= 0 }
+            ?: options.indexOf(ChatActivity.OPTION_REPLY)
+        val index = if (anchor >= 0) anchor + 1 else options.size
+        items.add(index, getString(R.string.PSZ_RepeatMessage))
+        options.add(index, ChatActivityHelper.OPTION_REPEAT_MESSAGE)
+        icons.add(index, R.drawable.msg_retry)
+    }
+
+    fun repeatMessage(
+        chatActivity: ChatActivity,
+        selectedObject: MessageObject?,
+        selectedGroup: MessageObject.GroupedMessages?
+    ) {
+        if (selectedObject == null || selectedObject.messageOwner == null) return
+        val sendHelper = org.telegram.messenger.SendMessagesHelper.getInstance(chatActivity.currentAccount)
+        val dialogId = chatActivity.dialogId
+        val inComments = chatActivity.isThreadChat && !chatActivity.isTopic
+        val useNoQuote = inComments || uz.unnarsx.cherrygram.core.configs.PStrikeZModConfig.repeatAsCopy
+        val replyToTopMsg = chatActivity.threadMessageObject
+
+        val replyToMsg: MessageObject? = if (inComments) {
+            val origReplyId = selectedObject.replyMsgId
+            if (origReplyId != 0 && (replyToTopMsg == null || origReplyId != replyToTopMsg.id)) {
+                chatActivity.findLoadedMessageObject(origReplyId) ?: replyToTopMsg
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+
+        val isAlbum = selectedGroup != null && selectedGroup.messages.size > 1
+        if (useNoQuote && !isAlbum) {
+            val owner = selectedObject.messageOwner
+            val text = owner.message
+            val entities = if (owner.entities != null && owner.entities.isNotEmpty()) ArrayList(owner.entities) else null
+            val media = owner.media
+            val doc = selectedObject.document
+            val photo = media?.photo
+
+            if (doc is TLRPC.TL_document) {
+                val params = org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(
+                    doc, null, null, dialogId, replyToMsg, replyToTopMsg,
+                    if (!TextUtils.isEmpty(text)) text else null,
+                    entities, null, null, true, 0, 0, 0, selectedObject, null, false,
+                    media != null && media.spoiler
+                )
+                sendHelper.sendMessage(params)
+                return
+            }
+            if (photo is TLRPC.TL_photo) {
+                val params = org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(
+                    photo, null, dialogId, replyToMsg, replyToTopMsg,
+                    if (!TextUtils.isEmpty(text)) text else null,
+                    entities, null, null, true, 0, 0, 0, selectedObject, false,
+                    media.spoiler
+                )
+                sendHelper.sendMessage(params)
+                return
+            }
+            if (!TextUtils.isEmpty(text) && (media == null || media is TLRPC.TL_messageMediaEmpty || media is TLRPC.TL_messageMediaWebPage)) {
+                val webPage = if (media is TLRPC.TL_messageMediaWebPage) media.webpage else null
+                val params = org.telegram.messenger.SendMessagesHelper.SendMessageParams.of(
+                    text, dialogId, replyToMsg, replyToTopMsg, webPage,
+                    webPage != null, entities, null, null, true, 0, 0, null, false
+                )
+                sendHelper.sendMessage(params)
+                return
+            }
+        }
+
+        val messagesToForward = ArrayList<MessageObject>()
+        if (isAlbum) {
+            messagesToForward.addAll(selectedGroup!!.messages)
+        } else {
+            messagesToForward.add(selectedObject)
+        }
+        sendHelper.sendMessage(
+            messagesToForward,
+            dialogId,
+            useNoQuote,
+            false,
+            true,
+            0,
+            replyToTopMsg,
+            -1,
+            0L
+        )
+    }
+
     fun bindReplyWithTimecode(cell: ActionBarMenuSubItem, message: MessageObject) {
         cell.postDelayed(object : Runnable {
             private var lastTimecode = getMediaTimecode(message)

@@ -14,6 +14,8 @@ A personal fork of [Cherrygram](https://github.com/arsLan4k1390/Cherrygram) (bas
 - **Regex Filters** (`Cherrygram Preferences -> pStrikeZ Mod -> Regex Filters`)
   - Completely hides matched messages without leaving placeholder bubbles, and masks matched previews in the chat list (`Hidden message`).
   - Supports global rules, per-chat rules (accessible directly from the chat menu), case-insensitive & reversed matching, live regex validation, `Skip Shared Filters (Can Delete)` for chats where you have delete-message permissions, and `Hide Messages from Blocked Users` (with automatic cold-start blocked peer loading).
+- **Repeat Message** (`Cherrygram Preferences -> pStrikeZ Mod`)
+  - Adds a `Repeat` action to the message context menu across private chats, groups, and comment sections, with a configurable `Repeat Without Quote` toggle (channel comment sections always repeat without quote while preserving the replied-to comment) and full Account Relay support.
 - **X / Twitter FixupX Instant View** (`Cherrygram Preferences -> pStrikeZ Mod`)
   - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit `INSTANT VIEW` button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and smooth browser fallback.
 - **Archived Chats Unread Counter Toggle**

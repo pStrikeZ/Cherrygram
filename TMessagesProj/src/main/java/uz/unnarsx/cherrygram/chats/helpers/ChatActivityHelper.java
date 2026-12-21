@@ -164,6 +164,7 @@ public class ChatActivityHelper extends BaseController {
     public final static int OPTION_ADD_TO_NEWS = 2038;
     public final static int OPTION_REMOVE_FROM_NEWS = 2039;
     public final static int OPTION_REGEX_FILTERS = 2040;
+    public final static int OPTION_REPEAT_MESSAGE = 2041;
     /** Cherrygram chat options constant id's finish */
 
     /** ActionBar options start */
@@ -706,6 +707,10 @@ public class ChatActivityHelper extends BaseController {
                 text.insert(start, insert);
                 field.setSelection(start + insert.length());
                 enterView.openKeyboard();
+                break;
+            }
+            case OPTION_REPEAT_MESSAGE: {
+                CGMessageMenuInjector.INSTANCE.repeatMessage(chatActivity, selectedObject, selectedObjectGroup);
                 break;
             }
         }

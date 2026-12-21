@@ -74,4 +74,10 @@
     <!-- Archived Chats Counter -->
     <string name="PSZ_ArchiveHideCounter">Hide Counter</string>
     <string name="PSZ_ArchiveShowCounter">Show Counter</string>
+
+    <!-- Repeat Message -->
+    <string name="PSZ_RepeatMessage">Repeat</string>
+    <string name="PSZ_RepeatMessageSetting">Repeat Message</string>
+    <string name="PSZ_RepeatAsCopy">Repeat Without Quote</string>
+    <string name="PSZ_RepeatAsCopyDesc">Send a fresh copy without the \"Forwarded from\" header. Channel comments always repeat without quote.</string>
 </resources>

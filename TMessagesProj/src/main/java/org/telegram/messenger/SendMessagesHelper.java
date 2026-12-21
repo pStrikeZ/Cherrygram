@@ -2260,6 +2260,10 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
         if (messages == null || messages.isEmpty()) {
             return 0;
         }
+        if (scheduleDate == 0 && uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.tryRelayForwardMessages(
+                currentAccount, messages, peer, forwardFromMyName, hideCaption, notify, replyToTopMsg)) {
+            return 0;
+        }
         int sendResult = 0;
         long myId = getUserConfig().getClientUserId();
         boolean isChannel = false;

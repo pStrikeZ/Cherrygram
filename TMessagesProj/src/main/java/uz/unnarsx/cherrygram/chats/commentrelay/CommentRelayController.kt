@@ -1356,6 +1356,64 @@ object CommentRelayController {
     }
 
     @JvmStatic
+    fun tryRelayForwardMessages(
+        viewerAccount: Int,
+        messages: ArrayList<MessageObject>?,
+        peer: Long,
+        dropAuthor: Boolean,
+        hideCaption: Boolean,
+        notify: Boolean,
+        replyToTopMsg: MessageObject?
+    ): Boolean {
+        if (messages == null || messages.isEmpty()) return false
+        if (!DialogObject.isChatDialog(peer)) return false
+        val chatId = -peer
+        val mainChat = MessagesController.getInstance(viewerAccount).getChat(chatId) ?: return false
+        val topicRootId = (replyToTopMsg?.id ?: 0).toLong()
+        val targetAcc = resolveTargetAccount(viewerAccount, mainChat, topicRootId)
+        if (targetAcc < 0) return false
+
+        val fromDialogId = messages[0].dialogId
+        if (fromDialogId != peer) return false
+
+        val origin = extractOrigin(viewerAccount, mainChat, topicRootId)
+        appendLog("relay forward chat=$chatId count=${messages.size} dropAuthor=$dropAuthor via acc=$targetAcc")
+        resolveAltChannel(targetAcc, chatId, origin) { ok, err ->
+            if (!ok) {
+                showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastSendFailed, formatError(err)))
+                return@resolveAltChannel
+            }
+            val altMc = MessagesController.getInstance(targetAcc)
+            val req = TLRPC.TL_messages_forwardMessages()
+            req.from_peer = altMc.getInputPeer(fromDialogId)
+            req.to_peer = altMc.getInputPeer(peer)
+            req.drop_author = dropAuthor
+            req.drop_media_captions = hideCaption
+            req.silent = !notify
+            if (replyToTopMsg != null && replyToTopMsg.id > 0) {
+                req.flags = req.flags or 512
+                req.top_msg_id = replyToTopMsg.id
+            }
+            for (m in messages) {
+                req.id.add(m.id)
+                req.random_id.add(Utilities.random.nextLong())
+            }
+            ConnectionsManager.getInstance(targetAcc).sendRequest(req) { resp, error ->
+                AndroidUtilities.runOnUIThread {
+                    if (error != null) {
+                        appendLog("forwardMessages error=${error.text}")
+                        showToast(LocaleController.formatString(R.string.PSZ_AccountRelayToastSendFailed, formatError(error.text)))
+                    } else if (resp is TLRPC.Updates) {
+                        altMc.processUpdates(resp, false)
+                        MessagesController.getInstance(viewerAccount).forcePollChannelDifference(chatId)
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    @JvmStatic
     fun tryRelayEditMessage(viewerAccount: Int, messageObject: MessageObject?): Boolean {
         if (messageObject == null) return false
         val dialogId = messageObject.dialogId

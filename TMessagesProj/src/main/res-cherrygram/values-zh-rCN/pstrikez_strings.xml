@@ -74,4 +74,10 @@
     <!-- Archived Chats Counter -->
     <string name="PSZ_ArchiveHideCounter">隐藏计数</string>
     <string name="PSZ_ArchiveShowCounter">显示计数</string>
+
+    <!-- Repeat Message -->
+    <string name="PSZ_RepeatMessage">复读</string>
+    <string name="PSZ_RepeatMessageSetting">复读消息</string>
+    <string name="PSZ_RepeatAsCopy">复读不带转发来源</string>
+    <string name="PSZ_RepeatAsCopyDesc">原样重发而不附带「转发自」来源头；频道评论区始终无引用复读。</string>
 </resources>

@@ -1275,6 +1275,14 @@ public class ChatActivity extends BaseFragment implements
         return (isThreadChat() && !isTopic) ? threadMessageId : 0L;
     }
 
+    public MessageObject getThreadMessageObject() {
+        return threadMessageObject;
+    }
+
+    public MessageObject findLoadedMessageObject(int msgId) {
+        return messagesDict[0].get(msgId);
+    }
+
     public uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.MergedSendAsEntry getMergedSendAsEntry(long peerDialogId) {
         if (mergedSendAsResult == null) return null;
         return mergedSendAsResult.findEntry(peerDialogId);
@@ -49289,6 +49297,7 @@ public class ChatActivity extends BaseFragment implements
 
             CGMessageMenuInjector.INSTANCE.injectReplyDirectly(this, message, items, options, icons);
             CGMessageMenuInjector.INSTANCE.injectReplyWithTimecode(this, message, allowReply, items, options, icons);
+            CGMessageMenuInjector.INSTANCE.injectRepeatMessage(this, message, items, options, icons);
             CGMessageMenuInjector.INSTANCE.removeItems(this, message, allowEdit, noforwardsOrPaidMedia, items, options, icons);
 
             this.lastMessageMenuStatus = new MessageMenuStatus(allowReply, CGMessageMenuInjector.INSTANCE.canReplyDirectly(this, message),
