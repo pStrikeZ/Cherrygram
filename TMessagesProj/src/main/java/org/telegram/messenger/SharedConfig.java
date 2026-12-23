@@ -775,7 +775,7 @@ public class SharedConfig {
     }
 
     public static boolean isAppUpdateAvailable() {
-        if (pendingAppUpdate == null || pendingAppUpdate.document == null || !ApplicationLoader.isStandaloneBuild()) {
+        if (pendingAppUpdate == null || (pendingAppUpdate.document == null && TextUtils.isEmpty(pendingAppUpdate.url)) || !ApplicationLoader.isStandaloneBuild()) {
             return false;
         }
         int currentVersion;

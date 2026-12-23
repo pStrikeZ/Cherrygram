@@ -16,6 +16,16 @@ on:
         required: true
         default: true
         type: boolean
+      publish_release:
+        description: 'Publish Standalone APK to a Draft GitHub Release'
+        required: false
+        default: false
+        type: boolean
+      release_tag:
+        description: 'Optional tag name when publish_release is true (default: v<version>-<short-sha>)'
+        required: false
+        default: ''
+        type: string
   push:
     tags:
       - 'v*'
@@ -122,6 +132,13 @@ jobs:
           else
             echo "artifact_name=Cherrygram-${CHERRY_VER}-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
           fi
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "release_tag=${GITHUB_REF#refs/tags/}" >> "${GITHUB_OUTPUT}"
+          elif [ -n "${{ inputs.release_tag }}" ]; then
+            echo "release_tag=${{ inputs.release_tag }}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "release_tag=v${CHERRY_VER}-${SHORT_SHA}" >> "${GITHUB_OUTPUT}"
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
@@ -130,9 +147,17 @@ jobs:
           path: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
           retention-days: 14
 
-      - name: Create GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
-        with:
-          files: TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk
-          generate_release_notes: true
+      - name: Create GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.release_tag }}"
+          DRAFT_FLAG=""
+          if [[ "${GITHUB_REF}" != refs/tags/v* ]]; then
+            DRAFT_FLAG="--draft"
+          fi
+          gh release create "$TAG" TMessagesProj_AppStandalone/build/outputs/apk/afat/*/*.apk \
+            ${DRAFT_FLAG} \
+            --title "Cherrygram ${TAG} (pStrikeZ Mod)" \
+            --generate-notes

@@ -206,7 +206,7 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
             updateFileProgress(args);
         } else if (id == NotificationCenter.fileLoaded || id == NotificationCenter.fileLoadFailed) {
             String path = (String) args[0];
-            if (SharedConfig.isAppUpdateAvailable()) {
+            if (SharedConfig.isAppUpdateAvailable() && SharedConfig.pendingAppUpdate.document != null) {
                 String name = FileLoader.getAttachFileName(SharedConfig.pendingAppUpdate.document);
                 if (name.equals(path) && downloadButton != null) {
                     downloadButton.setClickable(true);
@@ -218,7 +218,7 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
 
     public void updateFileProgress(Object[] args) {
         if (downloadButton == null || args == null) return;
-        if (SharedConfig.isAppUpdateAvailable()) {
+        if (SharedConfig.isAppUpdateAvailable() && SharedConfig.pendingAppUpdate.document != null) {
             String location = (String) args[0];
             String fileName = FileLoader.getAttachFileName(SharedConfig.pendingAppUpdate.document);
             if (fileName != null && fileName.equals(location)) {
@@ -557,17 +557,117 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
             ArrayList<TLRPC.MessageEntity> entities
     ) {}
 
+    private File getGithubApkFile() {
+        String ver = update != null && !TextUtils.isEmpty(update.version) ? update.version.replaceAll("[^a-zA-Z0-9._-]", "_") : "latest";
+        return new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), "Cherrygram-" + ver + ".apk");
+    }
+
+    private void downloadGithubApkAndInstall() {
+        if (update == null || TextUtils.isEmpty(update.url)) return;
+        downloadButton.setClickable(false);
+        downloadButton.setText(LocaleController.formatString(R.string.AppUpdateDownloading, 0), true);
+
+        final File targetFile = getGithubApkFile();
+        final File tmpFile = new File(targetFile.getParentFile(), targetFile.getName() + ".tmp");
+        final String downloadUrl = update.url;
+
+        org.telegram.messenger.Utilities.globalQueue.postRunnable(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                java.net.URL url = new java.net.URL(downloadUrl);
+                conn = (java.net.HttpURLConnection) url.openConnection();
+                conn.setRequestMethod("GET");
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", "Cherrygram-pStrikeZ-Mod");
+
+                int status = conn.getResponseCode();
+                if (status != 200) {
+                    throw new java.io.IOException("HTTP " + status);
+                }
+
+                long total = conn.getContentLengthLong();
+                if (total <= 0) total = UpdateHelper.lastRemoteApkSize;
+
+                long downloaded = 0;
+                int lastPercent = -1;
+                try (java.io.InputStream in = conn.getInputStream();
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(tmpFile)) {
+                    byte[] buf = new byte[32768];
+                    int read;
+                    while ((read = in.read(buf)) != -1) {
+                        out.write(buf, 0, read);
+                        downloaded += read;
+                        if (total > 0) {
+                            int pct = (int) Math.min(100, (downloaded * 100L) / total);
+                            if (pct != lastPercent) {
+                                lastPercent = pct;
+                                final int uiPct = pct;
+                                AndroidUtilities.runOnUIThread(() -> {
+                                    if (downloadButton != null && isShowing()) {
+                                        downloadButton.setText(LocaleController.formatString(R.string.AppUpdateDownloading, uiPct), true);
+                                    }
+                                });
+                            }
+                        }
+                    }
+                }
+
+                if (targetFile.exists()) targetFile.delete();
+                if (!tmpFile.renameTo(targetFile)) {
+                    throw new java.io.IOException("Failed to finalize APK file");
+                }
+
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (downloadButton != null) {
+                        downloadButton.setClickable(true);
+                        downloadButton.setText(getDownloadButtonText(), true);
+                    }
+                    if (fragment != null && fragment.getParentActivity() != null) {
+                        AndroidUtilities.openForView(targetFile, targetFile.getName(), "application/vnd.android.package-archive", fragment.getParentActivity(), resourcesProvider, true);
+                    }
+                    dismiss();
+                });
+            } catch (Throwable e) {
+                CherrygramLogger.e(e);
+                tmpFile.delete();
+                AndroidUtilities.runOnUIThread(() -> {
+                    if (downloadButton != null) {
+                        downloadButton.setClickable(true);
+                        downloadButton.setText(getDownloadButtonText(), true);
+                    }
+                    if (fragment != null && fragment.getContext() != null) {
+                        Browser.openInExternalBrowser(fragment.getContext(), UpdateHelper.lastReleaseHtmlUrl, true);
+                    }
+                });
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        });
+    }
+
     private void addDownloadButton(LinearLayout buttonsView) {
         downloadButton = new ButtonWithCounterView(getContext(), resourcesProvider).setRound();
         downloadButton.setFilled(true);
         downloadButton.setText(getDownloadButtonText(), true);
         downloadButton.setOnClickListener(v -> {
-            if (isUpdateAlreadyDownloaded()) {
+            if (update != null && update.document == null && !TextUtils.isEmpty(update.url)) {
+                File apkFile = getGithubApkFile();
+                if (isUpdateAlreadyDownloaded()) {
+                    AndroidUtilities.openForView(apkFile, apkFile.getName(), "application/vnd.android.package-archive", fragment.getParentActivity(), resourcesProvider, true);
+                    dismiss();
+                } else {
+                    downloadGithubApkAndInstall();
+                }
+            } else if (isUpdateAlreadyDownloaded()) {
                 AndroidUtilities.openForView(SharedConfig.pendingAppUpdate.document, true, fragment.getParentActivity());
-            } else {
+            } else if (update != null && update.document != null) {
                 downloadButton.setClickable(false);
                 FileLoader.getInstance(fragment.getCurrentAccount()).loadFile(update.document, "update", FileLoader.PRIORITY_NORMAL, 1);
                 dismiss();
+            } else {
+                openGithubReleases();
             }
         });
 
@@ -575,11 +675,18 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     }
 
     private boolean isUpdateAlreadyDownloaded() {
+        if (fragment == null || fragment.getParentActivity() == null) {
+            return false;
+        }
+        if (update != null && update.document == null && !TextUtils.isEmpty(update.url)) {
+            File apkFile = getGithubApkFile();
+            return apkFile.exists() && apkFile.length() > 0 && (UpdateHelper.lastRemoteApkSize <= 0 || apkFile.length() == UpdateHelper.lastRemoteApkSize);
+        }
         if (SharedConfig.pendingAppUpdate == null || SharedConfig.pendingAppUpdate.document == null) {
             return false;
         }
         File path = FileLoader.getInstance(currentAccount).getPathToAttach(SharedConfig.pendingAppUpdate.document, true);
-        return path != null && path.exists() && fragment != null && fragment.getParentActivity() != null;
+        return path != null && path.exists();
     }
 
     private void applyForceUpdateFlagsIfNeeded() {
@@ -594,14 +701,16 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     private StringBuilder getDownloadButtonText() {
         StringBuilder sb = new StringBuilder();
 
-        File path = FileLoader.getInstance(currentAccount).getPathToAttach(SharedConfig.pendingAppUpdate.document, true);
-        if (path.exists()) {
+        if (isUpdateAlreadyDownloaded()) {
             sb.append(getString(R.string.AppUpdateNow));
         } else {
             sb.append(getString(R.string.AppUpdateDownloadNow));
-            sb.append(" (");
-            sb.append(getUpdateSizeString());
-            sb.append(")");
+            String sizeStr = getUpdateSizeString();
+            if (!TextUtils.isEmpty(sizeStr)) {
+                sb.append(" (");
+                sb.append(sizeStr);
+                sb.append(")");
+            }
         }
         return sb;
     }
@@ -609,6 +718,12 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     private String getUpdateSizeString() {
         if (SharedConfig.pendingAppUpdate != null && SharedConfig.pendingAppUpdate.document != null) {
             String size = AndroidUtilities.formatFileSize(SharedConfig.pendingAppUpdate.document.size, true, false);
+            if (!TextUtils.isEmpty(size) && !size.equals("0")) {
+                return size;
+            }
+        }
+        if (UpdateHelper.lastRemoteApkSize > 0) {
+            String size = AndroidUtilities.formatFileSize(UpdateHelper.lastRemoteApkSize, true, false);
             if (!TextUtils.isEmpty(size) && !size.equals("0")) {
                 return size;
             }
@@ -744,15 +859,9 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
         ButtonWithCounterView apkButton = new ButtonWithCounterView(getContext(), resourcesProvider).setRound();
         SpannableStringBuilder sb = new SpannableStringBuilder();
         sb.append("+");
-        sb.setSpan(new ColoredImageSpan(ContextCompat.getDrawable(getContext(), isForce ? R.drawable.github_cat_filled : R.drawable.msg_folders_channels_solar)), 0, 1, 0);
+        sb.setSpan(new ColoredImageSpan(ContextCompat.getDrawable(getContext(), R.drawable.github_cat_filled)), 0, 1, 0);
         apkButton.setText(sb, false);
-        apkButton.setOnClickListener(v -> {
-            if (isForce) {
-                openGithubReleases();
-            } else {
-                openApkChannel();
-            }
-        });
+        apkButton.setOnClickListener(v -> openGithubReleases());
         return apkButton;
     }
 
@@ -769,12 +878,7 @@ public class UpdaterBottomSheet extends BottomSheet implements NotificationCente
     }
 
     private void openGithubReleases() {
-        String githubLink;
-        if (CherrygramCoreConfig.isStandaloneBetaBuild() || CherrygramCoreConfig.INSTANCE.getInstallBetas()) {
-            githubLink = Constants.CG_GITHUB_URL + "Beta-APKs/releases/latest";
-        } else {
-            githubLink = Constants.CG_GITHUB_URL + "/releases/latest";
-        }
+        String githubLink = Constants.CG_GITHUB_URL + "/releases/latest";
         Browser.openInExternalBrowser(fragment.getContext(), githubLink, true);
     }
 
