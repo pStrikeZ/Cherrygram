@@ -10,14 +10,19 @@ A personal fork of [Cherrygram](https://github.com/arsLan4k1390/Cherrygram) (bas
   - Decentralized multi-account relay across all supergroups (including channel comment sections) and signed broadcast channels — no fixed main/alt binding required, with an `Excluded Accounts` picker to opt out specific logged-in accounts.
   - Relays text, media, stickers (resolving sticker set `short_name`), GIFs / documents / photos (with automatic download and cross-account re-upload fallback), voice/video notes, albums, edits, deletes, reactions (with optimistic sender-account avatars and `chosen` highlights), bot inline callback buttons (such as anonymous-admin `Prove Identity`), sender-account read receipts (`✓✓` and `Seen by` participants), in-chat swipe/double-tap/context-menu replies, and typing suppression.
   - Unified persistent Send-As switcher merges all eligible logged-in accounts (preserving individual avatars/names for multiple anonymous admins and filtering alt channels by real server-side Premium), shows `Join group` / `Apply to join group` with confirmation dialogs for joinable unjoined accounts (hiding non-joinable accounts in private groups and unjoined viewer channels), allows choosing which account to join from the bottom join button, and adapts the compose placeholder (`Relay a message…` / `Relay anonymously…`).
-  - Configurable `Right-Align Relayed Messages` toggle and a linked `Show Sender Name in Bubble` toggle.
+  - Configurable `Right-Align Relayed Messages` toggle, a linked `Show Sender Name in Bubble` toggle, and an `Aggregate Replies Across Accounts (Joined Channels)` toggle that merges replies from other accounts' `Replies` chats for channels joined by the current account.
 - **Regex Filters** (`Cherrygram Preferences -> pStrikeZ Mod -> Regex Filters`)
   - Completely hides matched messages without leaving placeholder bubbles, and masks matched previews in the chat list (`Hidden message`).
   - Supports global rules, per-chat rules (accessible directly from the chat menu), case-insensitive & reversed matching, live regex validation, `Skip Shared Filters (Can Delete)` for chats where you have delete-message permissions, and `Hide Messages from Blocked Users` (with automatic cold-start blocked peer loading).
 - **Repeat Message** (`Cherrygram Preferences -> pStrikeZ Mod`)
   - Adds a `Repeat` action to the message context menu across private chats, groups, and comment sections, with a configurable `Repeat Without Quote` toggle (channel comment sections always repeat without quote while preserving the replied-to comment) and full Account Relay support.
-- **X / Twitter FixupX Instant View** (`Cherrygram Preferences -> pStrikeZ Mod`)
-  - Opens `x.com` / `twitter.com` links via `i.fixupx.com` Instant View with an explicit `INSTANT VIEW` button on link previews, automatic `getWebPagePreview` crawl wakeup & retry, and smooth browser fallback.
+- **FixEmbed Plus** (`Cherrygram Preferences -> pStrikeZ Mod -> FixEmbed Plus`)
+  - Opens X / Twitter (`x.com`, `twitter.com`, etc.) and Bluesky (`bsky.app`, etc.) links via FxEmbed Instant View with customizable `i.` instance domains (defaults: `i.fixupx.com` / `i.fxbsky.app`), optional 2-letter translation target language suffix, automatic `t.co` short-link resolution, and an explicit `INSTANT VIEW` button on link previews.
+  - On Instant View or `t.co` resolution failure, shows a dialog with `Retry` / `Open Source` instead of auto-opening the browser, avoiding timeline pollution.
+- **Replace Voice/Video Button with Send As** (`Cherrygram Preferences -> pStrikeZ Mod`)
+  - Completely hides and disables the voice/round video recording button to prevent accidental triggers, frees up left compose-bar space, and shows the Send-As avatar on the right when input is empty (or a disabled dimmed Send button when only one sender is available), switching seamlessly to the normal Send button as soon as text or media is entered.
+- **In-App GitHub Releases Updater**
+  - Checks `pStrikeZ/Cherrygram` GitHub Releases for updates with in-app APK download and install.
 - **Archived Chats Unread Counter Toggle**
   - Long-press `Archived Chats` (in either the chat list or the main menu) to hide/show the archive unread counter.
 - **Commit Hash in Version Display**
