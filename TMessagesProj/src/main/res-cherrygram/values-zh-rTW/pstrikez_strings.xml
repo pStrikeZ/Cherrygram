@@ -95,4 +95,8 @@
     <string name="PSZ_RepeatMessageSetting">復讀訊息</string>
     <string name="PSZ_RepeatAsCopy">復讀不帶轉發來源</string>
     <string name="PSZ_RepeatAsCopyDesc">原樣重發而不附帶「轉發自」來源頭；頻道評論區始終無引用復讀。</string>
+
+    <!-- Compose Bar -->
+    <string name="PSZ_SendAsReplacesVoice">以傳送身分取代語音/影片按鈕</string>
+    <string name="PSZ_SendAsReplacesVoiceDesc">徹底隱藏並停用語音與圓形小影片按鈕，空輸入時在右側顯示傳送身分頭像（僅單一身分時顯示反灰的傳送按鈕）。</string>
 </resources>

@@ -95,4 +95,8 @@
     <string name="PSZ_RepeatMessageSetting">复读消息</string>
     <string name="PSZ_RepeatAsCopy">复读不带转发来源</string>
     <string name="PSZ_RepeatAsCopyDesc">原样重发而不附带「转发自」来源头；频道评论区始终无引用复读。</string>
+
+    <!-- Compose Bar -->
+    <string name="PSZ_SendAsReplacesVoice">用发件身份替代语音/视频按钮</string>
+    <string name="PSZ_SendAsReplacesVoiceDesc">彻底隐藏并禁用语音与圆形小视频按钮，空输入时在右侧显示发件身份头像（仅单一身份时显示置灰的发送按钮）。</string>
 </resources>

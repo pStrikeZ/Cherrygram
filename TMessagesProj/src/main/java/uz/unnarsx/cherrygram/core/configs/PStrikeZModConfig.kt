@@ -25,6 +25,7 @@ object PStrikeZModConfig {
     var hideArchiveCounter by sharedPreferences.boolean("PSZ_HideArchiveCounter", false)
     var repeatMessage by sharedPreferences.boolean("PSZ_RepeatMessage", true)
     var repeatAsCopy by sharedPreferences.boolean("PSZ_RepeatAsCopy", true)
+    var sendAsReplacesVoice by sharedPreferences.boolean("PSZ_SendAsReplacesVoice", false)
 
     @JvmStatic
     fun normalizeFxEmbedDomain(raw: String?, fallback: String): String {

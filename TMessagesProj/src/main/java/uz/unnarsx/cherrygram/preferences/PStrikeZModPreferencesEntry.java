@@ -22,6 +22,7 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int ROW_TWITTER_FIXUPX_IV = 3;
     private static final int ROW_REPEAT_MESSAGE = 4;
     private static final int ROW_REPEAT_AS_COPY = 5;
+    private static final int ROW_SEND_AS_REPLACES_VOICE = 6;
 
     @Override
     protected CharSequence getTitle() {
@@ -68,6 +69,11 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
                     getString(R.string.PSZ_RepeatAsCopyDesc)
             ).setChecked(PStrikeZModConfig.INSTANCE.getRepeatAsCopy()));
         }
+        items.add(SettingsHelper.asSwitchCG(
+                ROW_SEND_AS_REPLACES_VOICE,
+                getString(R.string.PSZ_SendAsReplacesVoice),
+                getString(R.string.PSZ_SendAsReplacesVoiceDesc)
+        ).setChecked(PStrikeZModConfig.INSTANCE.getSendAsReplacesVoice()));
         items.add(UItem.asShadow(null));
     }
 
@@ -86,6 +92,10 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == ROW_REPEAT_AS_COPY) {
             boolean next = !PStrikeZModConfig.INSTANCE.getRepeatAsCopy();
             PStrikeZModConfig.INSTANCE.setRepeatAsCopy(next);
+            SettingsHelper.updateCheckState(view, next);
+        } else if (item.id == ROW_SEND_AS_REPLACES_VOICE) {
+            boolean next = !PStrikeZModConfig.INSTANCE.getSendAsReplacesVoice();
+            PStrikeZModConfig.INSTANCE.setSendAsReplacesVoice(next);
             SettingsHelper.updateCheckState(view, next);
         }
     }

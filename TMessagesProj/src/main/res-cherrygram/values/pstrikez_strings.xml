@@ -95,4 +95,8 @@
     <string name="PSZ_RepeatMessageSetting">Repeat Message</string>
     <string name="PSZ_RepeatAsCopy">Repeat Without Quote</string>
     <string name="PSZ_RepeatAsCopyDesc">Send a fresh copy without the \"Forwarded from\" header. Channel comments always repeat without quote.</string>
+
+    <!-- Compose Bar -->
+    <string name="PSZ_SendAsReplacesVoice">Replace Voice/Video Button with Send As</string>
+    <string name="PSZ_SendAsReplacesVoiceDesc">Disable voice/round video recording button. Show Send As avatar on the right when input is empty (or disabled Send button if only one sender is available).</string>
 </resources>
