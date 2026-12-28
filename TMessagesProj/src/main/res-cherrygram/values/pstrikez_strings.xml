@@ -37,6 +37,7 @@
     <string name="PSZ_AccountRelayEnable">Enable Account Relay</string>
     <string name="PSZ_AccountRelayRightAlign">Right-Align Relayed Messages</string>
     <string name="PSZ_AccountRelayShowAltName">Show Sender Name in Bubble</string>
+    <string name="PSZ_AccountRelayAggregateReplies">Aggregate Replies Across Accounts (Joined Channels)</string>
     <string name="PSZ_AccountRelayExcludedAccounts">Excluded Accounts</string>
     <string name="PSZ_AccountRelayExcludedNone">None</string>
     <string name="PSZ_AccountRelayExcludedCount">%1$d excluded</string>
@@ -66,9 +67,23 @@
     <string name="PSZ_AccountRelayToastNeedJoin">Account Relay: %1$s needs to join this group first</string>
     <string name="PSZ_AccountRelayToastChannelPrivate">Account Relay: target account cannot access this chat</string>
 
-    <!-- Module 3: FixupX Instant View -->
-    <string name="PSZ_TwitterFixupxIv">X / Twitter FixupX Instant View</string>
-    <string name="PSZ_TwitterFixupxIvDesc">Open X / Twitter links via i.fixupx.com Instant View</string>
+    <!-- Module 3: FixEmbed Plus -->
+    <string name="PSZ_FixEmbedPlus">FixEmbed Plus</string>
+    <string name="PSZ_TwitterFixupxIv">X / Twitter / Bluesky FxEmbed Instant View</string>
+    <string name="PSZ_TwitterFixupxIvDesc">Open X / Twitter / Bluesky links via FxEmbed Instant View</string>
+    <string name="PSZ_FxEmbedTwitterDomain">X / Twitter Instance Domain (i. format)</string>
+    <string name="PSZ_FxEmbedBlueskyIv">Enable Bluesky Instant View</string>
+    <string name="PSZ_FxEmbedBlueskyDomain">Bluesky Instance Domain (i. format)</string>
+    <string name="PSZ_FxEmbedTranslateLang">Translation Target Language</string>
+    <string name="PSZ_FxEmbedTranslateOff">Off</string>
+    <string name="PSZ_FxEmbedTranslatePlaceholder">2-letter code (e.g. zh, en, ja; empty to disable)</string>
+    <string name="PSZ_FxEmbedResolveTco">Resolve t.co Short Links</string>
+    <string name="PSZ_FxEmbedDomainPlaceholder">e.g. i.fixupx.com (empty for default)</string>
+    <string name="PSZ_FxEmbedResolvingTco">Resolving t.co short link…</string>
+    <string name="PSZ_FxEmbedIvFailTitle">Instant View Failed</string>
+    <string name="PSZ_FxEmbedIvFailText">Failed to load this link via FxEmbed Instant View (weak network or instance issue).\nTo avoid polluting your source timeline, it will not auto-open in browser.\n\n%1$s</string>
+    <string name="PSZ_FxEmbedIvRetry">Retry</string>
+    <string name="PSZ_FxEmbedIvOpenOrigin">Open Source</string>
     <string name="PSZ_FixupxLoadingIv">Loading Instant View…</string>
 
     <!-- Archived Chats Counter -->

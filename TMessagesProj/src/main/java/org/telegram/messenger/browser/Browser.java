@@ -387,18 +387,17 @@ public class Browser {
         final boolean allowCustom = _allowCustom;
         if (tryTelegraph) {
             try {
-                String fixupxUrl = uz.unnarsx.cherrygram.chats.FixupxIvHelper.rewriteUrl(uri.toString());
-                if (fixupxUrl != null && UserConfig.getInstance(currentAccount).getCurrentUser() != null) {
+                if (UserConfig.getInstance(currentAccount).getCurrentUser() != null && uz.unnarsx.cherrygram.chats.FixupxIvHelper.shouldOpenWithFxEmbedIv(uri.toString())) {
                     final Uri finalUri = uri;
-                    uz.unnarsx.cherrygram.chats.FixupxIvHelper.openInInstantView(
+                    if (uz.unnarsx.cherrygram.chats.FixupxIvHelper.tryOpenFxEmbedIv(
                             context,
                             currentAccount,
                             finalUri.toString(),
-                            fixupxUrl,
                             inCaseLoading,
                             () -> openUrl(context, finalUri, allowCustom, false, forceNotInternalForApps, inCaseLoading, browser, allowIntent, allowInAppBrowser, forceRequest, keepWebAuthTokens)
-                    );
-                    return;
+                    )) {
+                        return;
+                    }
                 }
                 String host = AndroidUtilities.getHostAuthority(uri);
                 if (UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser() != null && (CherrygramChatsConfig.INSTANCE.getOpenLinksInIV() || isTelegraphUrl(host, true) || "telegram.org".equalsIgnoreCase(host) && (uri.toString().toLowerCase().contains("telegram.org/faq") || uri.toString().toLowerCase().contains("telegram.org/privacy") || uri.toString().toLowerCase().contains("telegram.org/blog")))) {

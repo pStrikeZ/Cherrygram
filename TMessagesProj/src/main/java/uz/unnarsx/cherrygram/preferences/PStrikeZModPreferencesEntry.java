@@ -47,13 +47,16 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
                 getString(R.string.PSZ_AccountRelaySubtitle),
                 true
         ));
+        items.add(SettingsActivity.SettingCell.Factory.of(
+                ROW_TWITTER_FIXUPX_IV,
+                IconBackgroundColors.CYAN.top, IconBackgroundColors.CYAN.bottom,
+                R.drawable.msg_link,
+                getString(R.string.PSZ_FixEmbedPlus),
+                getString(R.string.PSZ_TwitterFixupxIvDesc),
+                true
+        ));
         items.add(UItem.asShadow(null));
 
-        items.add(SettingsHelper.asSwitchCG(
-                ROW_TWITTER_FIXUPX_IV,
-                getString(R.string.PSZ_TwitterFixupxIv),
-                getString(R.string.PSZ_TwitterFixupxIvDesc)
-        ).setChecked(PStrikeZModConfig.INSTANCE.getTwitterFixupxIv()));
         items.add(SettingsHelper.asSwitchCG(
                 ROW_REPEAT_MESSAGE,
                 getString(R.string.PSZ_RepeatMessageSetting)
@@ -75,9 +78,7 @@ public class PStrikeZModPreferencesEntry extends BaseCGPreferencesEntry {
         } else if (item.id == ROW_COMMENT_RELAY) {
             presentFragment(new CommentRelayPreferencesEntry());
         } else if (item.id == ROW_TWITTER_FIXUPX_IV) {
-            boolean next = !PStrikeZModConfig.INSTANCE.getTwitterFixupxIv();
-            PStrikeZModConfig.INSTANCE.setTwitterFixupxIv(next);
-            SettingsHelper.updateCheckState(view, next);
+            presentFragment(new FixEmbedPreferencesEntry());
         } else if (item.id == ROW_REPEAT_MESSAGE) {
             boolean next = !PStrikeZModConfig.INSTANCE.getRepeatMessage();
             PStrikeZModConfig.INSTANCE.setRepeatMessage(next);

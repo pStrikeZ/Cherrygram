@@ -37,6 +37,7 @@
     <string name="PSZ_AccountRelayEnable">啟用帳號中繼</string>
     <string name="PSZ_AccountRelayRightAlign">右對齊中繼訊息</string>
     <string name="PSZ_AccountRelayShowAltName">氣泡上方顯示傳送帳號名</string>
+    <string name="PSZ_AccountRelayAggregateReplies">聚合所有帳號的 Replies（目前帳號已加入頻道）</string>
     <string name="PSZ_AccountRelayExcludedAccounts">排除的帳號</string>
     <string name="PSZ_AccountRelayExcludedNone">無</string>
     <string name="PSZ_AccountRelayExcludedCount">已排除 %1$d 個</string>
@@ -66,9 +67,23 @@
     <string name="PSZ_AccountRelayToastNeedJoin">帳號中繼：%1$s 需要先加入此群組</string>
     <string name="PSZ_AccountRelayToastChannelPrivate">帳號中繼：目標帳號無法存取此對話</string>
 
-    <!-- Module 3: FixupX Instant View -->
-    <string name="PSZ_TwitterFixupxIv">X / Twitter FixupX 即時預覽</string>
-    <string name="PSZ_TwitterFixupxIvDesc">使用 i.fixupx.com 即時預覽開啟 X / Twitter 連結</string>
+    <!-- Module 3: FixEmbed Plus -->
+    <string name="PSZ_FixEmbedPlus">FixEmbed 增強</string>
+    <string name="PSZ_TwitterFixupxIv">X / Twitter / Bluesky 走 FxEmbed 即時預覽</string>
+    <string name="PSZ_TwitterFixupxIvDesc">透過 FxEmbed 即時預覽開啟 X / Twitter / Bluesky 連結</string>
+    <string name="PSZ_FxEmbedTwitterDomain">X / Twitter 實例網域（i. 格式）</string>
+    <string name="PSZ_FxEmbedBlueskyIv">啟用 Bluesky 即時預覽</string>
+    <string name="PSZ_FxEmbedBlueskyDomain">Bluesky 實例網域（i. 格式）</string>
+    <string name="PSZ_FxEmbedTranslateLang">翻譯目標語言</string>
+    <string name="PSZ_FxEmbedTranslateOff">關閉</string>
+    <string name="PSZ_FxEmbedTranslatePlaceholder">2 位語言碼（如 zh、en、ja，留空關閉）</string>
+    <string name="PSZ_FxEmbedResolveTco">還原 t.co 短鏈</string>
+    <string name="PSZ_FxEmbedDomainPlaceholder">例如 i.fixupx.com（留空恢復預設）</string>
+    <string name="PSZ_FxEmbedResolvingTco">正在解析 t.co 短鏈…</string>
+    <string name="PSZ_FxEmbedIvFailTitle">即時預覽載入失敗</string>
+    <string name="PSZ_FxEmbedIvFailText">無法透過 FxEmbed 即時預覽載入此連結（可能受弱網或實例異常影響）。\n為避免污染源站時間線，不會自動跳轉到瀏覽器。\n\n%1$s</string>
+    <string name="PSZ_FxEmbedIvRetry">重試</string>
+    <string name="PSZ_FxEmbedIvOpenOrigin">開啟源站</string>
     <string name="PSZ_FixupxLoadingIv">正在載入即時預覽…</string>
 
     <!-- Archived Chats Counter -->

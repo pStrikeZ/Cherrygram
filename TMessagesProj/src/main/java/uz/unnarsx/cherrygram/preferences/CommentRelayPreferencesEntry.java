@@ -30,6 +30,7 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
     private static final int ROW_ENABLE = 1;
     private static final int ROW_RIGHT_ALIGN = 2;
     private static final int ROW_SHOW_ALT_NAME = 3;
+    private static final int ROW_AGGREGATE_REPLIES = 6;
     private static final int ROW_EXCLUDED_ACCOUNTS = 4;
     private static final int ROW_VIEW_LOGS = 5;
 
@@ -59,6 +60,8 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
             items.add(SettingsHelper.asSwitchCG(ROW_SHOW_ALT_NAME, getString(R.string.PSZ_AccountRelayShowAltName))
                     .setChecked(cfg.getShowAltNameInBubble()));
         }
+        items.add(SettingsHelper.asSwitchCG(ROW_AGGREGATE_REPLIES, getString(R.string.PSZ_AccountRelayAggregateReplies))
+                .setChecked(cfg.getAggregateReplies()));
         items.add(UItem.asShadow(null));
 
         items.add(UItem.asHeader(getString(R.string.PSZ_CommentRelayAccounts)));
@@ -76,21 +79,28 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
         if (item.id == ROW_ENABLE) {
             boolean next = !cfg.getEnabled();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    next, cfg.getRightAlignRelayed(), cfg.getShowAltNameInBubble(),
+                    next, cfg.getRightAlignRelayed(), cfg.getShowAltNameInBubble(), cfg.getAggregateReplies(),
                     cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
             SettingsHelper.updateCheckState(view, next);
         } else if (item.id == ROW_RIGHT_ALIGN) {
             boolean next = !cfg.getRightAlignRelayed();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), next, cfg.getShowAltNameInBubble(),
+                    cfg.getEnabled(), next, cfg.getShowAltNameInBubble(), cfg.getAggregateReplies(),
                     cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
             updateRows(true);
         } else if (item.id == ROW_SHOW_ALT_NAME) {
             boolean next = !cfg.getShowAltNameInBubble();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cfg.getEnabled(), cfg.getRightAlignRelayed(), next,
+                    cfg.getEnabled(), cfg.getRightAlignRelayed(), next, cfg.getAggregateReplies(),
+                    cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
+            ));
+            SettingsHelper.updateCheckState(view, next);
+        } else if (item.id == ROW_AGGREGATE_REPLIES) {
+            boolean next = !cfg.getAggregateReplies();
+            CommentRelayController.setConfig(new CommentRelayConfig(
+                    cfg.getEnabled(), cfg.getRightAlignRelayed(), cfg.getShowAltNameInBubble(), next,
                     cfg.getExcludedUserIds(), cfg.getChatAccount(), cfg.getExcludeGroups()
             ));
             SettingsHelper.updateCheckState(view, next);
@@ -152,7 +162,7 @@ public class CommentRelayPreferencesEntry extends BaseCGPreferencesEntry {
             }
             CommentRelayConfig cur = CommentRelayController.getConfig();
             CommentRelayController.setConfig(new CommentRelayConfig(
-                    cur.getEnabled(), cur.getRightAlignRelayed(), cur.getShowAltNameInBubble(),
+                    cur.getEnabled(), cur.getRightAlignRelayed(), cur.getShowAltNameInBubble(), cur.getAggregateReplies(),
                     nextExcluded, cur.getChatAccount(), cur.getExcludeGroups()
             ));
             updateRows(true);

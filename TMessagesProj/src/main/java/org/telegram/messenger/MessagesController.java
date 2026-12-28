@@ -20308,6 +20308,9 @@ public class MessagesController extends BaseController implements NotificationCe
             }
         }
         getNotificationCenter().postNotificationName(NotificationCenter.didReceiveNewMessages, dialogId, messages, scheduled, mode);
+        if (!scheduled && mode == ChatActivity.MODE_DEFAULT && UserObject.isReplyUser(dialogId) && messages != null && !messages.isEmpty()) {
+            uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.onRepliesMessagesReceived(currentAccount, messages);
+        }
 
         if (lastMessage == null || scheduled) {
             return false;

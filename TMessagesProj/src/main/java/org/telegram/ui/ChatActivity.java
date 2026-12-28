@@ -3320,7 +3320,8 @@ public class ChatActivity extends BaseFragment implements
             .addGlobal(NotificationCenter.didApplyNewTheme)
             .addGlobal(NotificationCenter.goingToPreviewTheme)
             .addGlobal(NotificationCenter.pstrikezRegexFiltersUpdated)
-            .addGlobal(NotificationCenter.pstrikezCommentRelayUpdated);
+            .addGlobal(NotificationCenter.pstrikezCommentRelayUpdated)
+            .addGlobal(NotificationCenter.pstrikezAggregatedRepliesUpdated);
 
         if (chatMode == MODE_EDIT_BUSINESS_LINK) {
             observersGroup.add(NotificationCenter.businessLinksUpdated);
@@ -22609,6 +22610,67 @@ public class ChatActivity extends BaseFragment implements
         }
     }
 
+    private void syncAggregatedRepliesInList(boolean notifyAdapter) {
+        if (!UserObject.isReplyUser(dialog_id) || chatMode != MODE_DEFAULT || messages == null || messagesDict == null || messagesDict[0] == null) {
+            return;
+        }
+        java.util.List<MessageObject> aggregated = uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.getAggregatedReplies(currentAccount);
+        java.util.HashSet<String> nativeKeys = new java.util.HashSet<>();
+        for (int i = 0; i < messages.size(); i++) {
+            MessageObject m = messages.get(i);
+            if (m == null || uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isAggregatedReplyMessage(m)) {
+                continue;
+            }
+            if (m.messageOwner != null && m.messageOwner.fwd_from != null && m.messageOwner.fwd_from.saved_from_peer instanceof TLRPC.TL_peerChannel && m.messageOwner.fwd_from.saved_from_msg_id > 0) {
+                nativeKeys.add(m.messageOwner.fwd_from.saved_from_peer.channel_id + ":" + m.messageOwner.fwd_from.saved_from_msg_id);
+            }
+        }
+
+        java.util.HashMap<Integer, MessageObject> desiredById = new java.util.HashMap<>();
+        for (int i = 0; i < aggregated.size(); i++) {
+            MessageObject m = aggregated.get(i);
+            if (m == null || m.messageOwner == null || m.messageOwner.fwd_from == null || !(m.messageOwner.fwd_from.saved_from_peer instanceof TLRPC.TL_peerChannel)) {
+                continue;
+            }
+            String key = m.messageOwner.fwd_from.saved_from_peer.channel_id + ":" + m.messageOwner.fwd_from.saved_from_msg_id;
+            if (!nativeKeys.contains(key)) {
+                desiredById.put(m.getId(), m);
+            }
+        }
+
+        boolean changed = false;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            MessageObject m = messages.get(i);
+            if (uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.isAggregatedReplyMessage(m) && !desiredById.containsKey(m.getId())) {
+                messages.remove(i);
+                messagesDict[0].remove(m.getId());
+                changed = true;
+            }
+        }
+
+        for (MessageObject m : desiredById.values()) {
+            if (messagesDict[0].get(m.getId()) != null) {
+                continue;
+            }
+            int insertIdx = messages.size();
+            for (int i = 0; i < messages.size(); i++) {
+                MessageObject existing = messages.get(i);
+                if (existing != null && existing.type >= 0 && existing.messageOwner != null && existing.messageOwner.date > 0 && existing.messageOwner.date <= m.messageOwner.date) {
+                    insertIdx = i;
+                    break;
+                }
+            }
+            messages.add(insertIdx, m);
+            messagesDict[0].put(m.getId(), m);
+            changed = true;
+        }
+
+        if (changed && notifyAdapter && chatAdapter != null) {
+            updateVisibleRows();
+            chatAdapter.notifyDataSetChanged();
+        }
+    }
+
     @Override
     public void didReceivedNotification(int id, int account, final Object... args) {
         if (id == NotificationCenter.messagesDidLoad) {
@@ -22645,6 +22707,8 @@ public class ChatActivity extends BaseFragment implements
                 chatActivityEnterView.updateSendAsButton(true);
                 chatActivityEnterView.updateFieldHint(true);
             }
+        } else if (id == NotificationCenter.pstrikezAggregatedRepliesUpdated) {
+            syncAggregatedRepliesInList(true);
         } else if (id == NotificationCenter.pstrikezRegexFiltersUpdated) {
             if (messages != null && !messages.isEmpty()) {
                 boolean removed = false;
@@ -23820,6 +23884,11 @@ public class ChatActivity extends BaseFragment implements
                     }
                 }
             }
+        }
+
+        if (UserObject.isReplyUser(dialog_id) && chatMode == MODE_DEFAULT) {
+            uz.unnarsx.cherrygram.chats.commentrelay.CommentRelayController.onRepliesChatOpened(currentAccount);
+            syncAggregatedRepliesInList(true);
         }
 
         if (first && messages.size() > 0) {
@@ -44785,17 +44854,13 @@ public class ChatActivity extends BaseFragment implements
                         }
                         ChatActivity.this.createArticleViewer(false).open(messageObject);
                     } else if (wp.url != null) {
-                        String fixupxUrl = uz.unnarsx.cherrygram.chats.FixupxIvHelper.rewriteUrl(wp.url);
-                        if (fixupxUrl != null) {
-                            uz.unnarsx.cherrygram.chats.FixupxIvHelper.openInInstantView(
-                                    getParentActivity(),
-                                    currentAccount,
-                                    wp.url,
-                                    fixupxUrl,
-                                    null,
-                                    () -> Browser.openUrl(getParentActivity(), Uri.parse(wp.url), true, false)
-                            );
-                        }
+                        uz.unnarsx.cherrygram.chats.FixupxIvHelper.tryOpenFxEmbedIv(
+                                getParentActivity(),
+                                currentAccount,
+                                wp.url,
+                                null,
+                                () -> Browser.openUrl(getParentActivity(), Uri.parse(wp.url), true, false)
+                        );
                     }
                 }
             } else if (type == ChatMessageCell.INSTANT_BUTTON_TYPE_CONTACT_VIEW) {

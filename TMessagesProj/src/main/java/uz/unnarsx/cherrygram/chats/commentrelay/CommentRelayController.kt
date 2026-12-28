@@ -29,6 +29,7 @@ import java.util.ArrayDeque
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 object CommentRelayController {
 
@@ -83,6 +84,17 @@ object CommentRelayController {
     /** (accountNum, chatId) -> SQLite lookup already triggered */
     private val storageLookupTriggered = ConcurrentHashMap.newKeySet<Pair<Int, Long>>()
 
+    // Multi-account Replies aggregation state
+    private const val AGGREGATED_REPLY_ID_BASE = -2_000_000
+    private const val REPLIES_FETCH_COOLDOWN_MS = 15_000L
+    private const val REPLIES_FETCH_LIMIT = 50
+    private val nextAggregatedReplyId = AtomicInteger(AGGREGATED_REPLY_ID_BASE)
+    private val aggregatedRepliesLock = Any()
+    /** targetAccount -> LinkedHashMap<(savedChannelId, savedMsgId), MessageObject> */
+    private val aggregatedRepliesByAccount = HashMap<Int, LinkedHashMap<Pair<Long, Int>, MessageObject>>()
+    /** (targetAccount, altAccount) -> last fetch timestamp ms */
+    private val lastRepliesFetchMs = ConcurrentHashMap<Pair<Int, Int>, Long>()
+
     // ==================== Config & Logging ====================
 
     @JvmStatic
@@ -100,8 +112,13 @@ object CommentRelayController {
 
     @JvmStatic
     fun updateConfig(transform: (CommentRelayConfig) -> CommentRelayConfig) {
+        var wasAggregating = false
+        var nowAggregating = false
         val updated = synchronized(configLock) {
-            val next = transform(getConfig())
+            val prev = getConfig()
+            wasAggregating = prev.enabled && prev.aggregateReplies
+            val next = transform(prev)
+            nowAggregating = next.enabled && next.aggregateReplies
             cachedConfig = next
             CommentRelayConfig.save(next)
             next
@@ -111,6 +128,11 @@ object CommentRelayController {
                 NotificationCenter.pstrikezCommentRelayUpdated,
                 updated
             )
+            if (wasAggregating && !nowAggregating) {
+                clearAggregatedRepliesForAllAccounts()
+            } else if (!wasAggregating && nowAggregating) {
+                syncAggregatedRepliesForAllAccounts()
+            }
         }
     }
 
@@ -1809,5 +1831,343 @@ object CommentRelayController {
     fun getReadParticipantsAccount(viewerAccount: Int, msg: MessageObject?): Int {
         val senderAcc = resolveRelayedSenderAccount(viewerAccount, msg)
         return if (senderAcc >= 0) senderAcc else viewerAccount
+    }
+
+    // ==================== Multi-Account Replies Aggregation ====================
+
+    @JvmStatic
+    fun isAggregatedReplyMessage(msg: MessageObject?): Boolean {
+        return msg != null && msg.id <= AGGREGATED_REPLY_ID_BASE
+    }
+
+    @JvmStatic
+    fun getAggregatedReplies(targetAccount: Int): List<MessageObject> {
+        val cfg = getConfig()
+        if (!cfg.enabled || !cfg.aggregateReplies) {
+            return emptyList()
+        }
+        synchronized(aggregatedRepliesLock) {
+            val map = aggregatedRepliesByAccount[targetAccount] ?: return emptyList()
+            return ArrayList(map.values)
+        }
+    }
+
+    @JvmStatic
+    fun onRepliesChatOpened(targetAccount: Int) {
+        syncAggregatedReplies(targetAccount, force = false)
+    }
+
+    @JvmStatic
+    fun clearAggregatedRepliesForAllAccounts() {
+        synchronized(aggregatedRepliesLock) {
+            aggregatedRepliesByAccount.clear()
+        }
+        lastRepliesFetchMs.clear()
+        AndroidUtilities.runOnUIThread {
+            NotificationCenter.getGlobalInstance().postNotificationName(
+                NotificationCenter.pstrikezAggregatedRepliesUpdated
+            )
+        }
+    }
+
+    @JvmStatic
+    fun syncAggregatedRepliesForAllAccounts() {
+        for (acc in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            if (UserConfig.getInstance(acc).isClientActivated) {
+                syncAggregatedReplies(acc, force = true)
+            }
+        }
+    }
+
+    private fun isChatJoined(chat: TLRPC.Chat?): Boolean {
+        return chat != null && !chat.left && !chat.kicked
+    }
+
+    private fun resolveTargetDiscussionChannelId(
+        targetAccount: Int,
+        altAccount: Int,
+        savedChannelId: Long,
+        requestedFullOut: BooleanArray
+    ): Long {
+        if (savedChannelId <= 0L) return 0L
+        val targetMc = MessagesController.getInstance(targetAccount)
+        val altMc = MessagesController.getInstance(altAccount)
+
+        val curChan = targetMc.getChat(savedChannelId)
+        if (curChan != null) {
+            if (isChatJoined(curChan)) {
+                return savedChannelId
+            }
+            val curFull = targetMc.getChatFull(savedChannelId)
+            if (curFull != null && curFull.linked_chat_id != 0L) {
+                if (isChatJoined(targetMc.getChat(curFull.linked_chat_id))) {
+                    return savedChannelId
+                }
+            }
+        }
+
+        val altChan = altMc.getChat(savedChannelId)
+        val altFull = altMc.getChatFull(savedChannelId)
+        if (altFull != null && altFull.linked_chat_id != 0L) {
+            val curLinked = targetMc.getChat(altFull.linked_chat_id)
+            if (isChatJoined(curLinked)) {
+                if (curChan != null) {
+                    return savedChannelId
+                }
+                val curLinkedFull = targetMc.getChatFull(altFull.linked_chat_id)
+                if (curLinkedFull != null && curLinkedFull.linked_chat_id == savedChannelId) {
+                    return savedChannelId
+                }
+                targetMc.loadFullChat(altFull.linked_chat_id, 0, true)
+                requestedFullOut[0] = true
+                return 0L
+            }
+        } else if (altFull == null && altChan != null) {
+            altMc.loadFullChat(savedChannelId, 0, true)
+            requestedFullOut[0] = true
+        }
+
+        val origin = origins[savedChannelId]
+        if (origin != null && origin.origChannelId != 0L) {
+            val origChan = targetMc.getChat(origin.origChannelId)
+            if (isChatJoined(origChan)) {
+                if (curChan != null) {
+                    return savedChannelId
+                }
+                val origFull = targetMc.getChatFull(origin.origChannelId)
+                if (origFull != null && origFull.linked_chat_id == savedChannelId) {
+                    return savedChannelId
+                }
+                targetMc.loadFullChat(origin.origChannelId, 0, true)
+                requestedFullOut[0] = true
+                return 0L
+            }
+        }
+
+        val allDialogs = ArrayList(targetMc.allDialogs)
+        for (dialog in allDialogs) {
+            if (!DialogObject.isChatDialog(dialog.id)) continue
+            val ch = targetMc.getChat(-dialog.id) ?: continue
+            if (ChatObject.isChannelAndNotMegaGroup(ch) && isChatJoined(ch)) {
+                val full = targetMc.getChatFull(ch.id)
+                if (full != null && full.linked_chat_id == savedChannelId) {
+                    return savedChannelId
+                }
+            }
+        }
+        return 0L
+    }
+
+    private fun extractSenderName(altAccount: Int, fwd: TLRPC.MessageFwdHeader): String {
+        val altMc = MessagesController.getInstance(altAccount)
+        if (fwd.from_id != null) {
+            val did = DialogObject.getPeerDialogId(fwd.from_id)
+            if (did > 0) {
+                val u = altMc.getUser(did)
+                if (u != null) {
+                    val name = UserObject.getUserName(u)
+                    if (!name.isNullOrBlank()) return name
+                }
+            } else if (did < 0) {
+                val c = altMc.getChat(-did)
+                if (c != null && !c.title.isNullOrBlank()) return c.title
+            }
+        }
+        if (!fwd.from_name.isNullOrBlank()) return fwd.from_name
+        if (!fwd.saved_from_name.isNullOrBlank()) return fwd.saved_from_name
+        return ""
+    }
+
+    private fun injectAggregatedReply(
+        targetAccount: Int,
+        altAccount: Int,
+        savedChannelId: Long,
+        savedMsgId: Int,
+        date: Int,
+        senderName: String,
+        text: String?,
+        entities: ArrayList<TLRPC.MessageEntity>?
+    ): Boolean {
+        if (savedChannelId <= 0L || savedMsgId <= 0) return false
+        val dedupKey = Pair(savedChannelId, savedMsgId)
+        synchronized(aggregatedRepliesLock) {
+            val map = aggregatedRepliesByAccount.getOrPut(targetAccount) { LinkedHashMap() }
+            if (map.containsKey(dedupKey)) return false
+
+            val altUser = UserConfig.getInstance(altAccount).currentUser
+            val altName = if (altUser != null) UserObject.getUserName(altUser) else "Account ${altAccount + 1}"
+            val displayFrom = if (senderName.isBlank()) "[$altName]" else "$senderName [$altName]"
+            val body = if (text.isNullOrEmpty()) "[Media]" else text
+
+            val msg = TLRPC.TL_message()
+            msg.id = nextAggregatedReplyId.decrementAndGet()
+            msg.dialog_id = UserObject.REPLY_BOT
+            msg.peer_id = TLRPC.TL_peerUser().apply { user_id = UserObject.REPLY_BOT }
+            msg.from_id = TLRPC.TL_peerUser().apply { user_id = UserObject.REPLY_BOT }
+            msg.date = date
+            msg.message = body
+            msg.flags = TLRPC.MESSAGE_FLAG_FWD or TLRPC.MESSAGE_FLAG_HAS_FROM_ID
+            if (!entities.isNullOrEmpty()) {
+                msg.entities = ArrayList(entities)
+                msg.flags = msg.flags or TLRPC.MESSAGE_FLAG_HAS_ENTITIES
+            }
+
+            val fwd = TLRPC.TL_messageFwdHeader()
+            fwd.from_name = displayFrom
+            fwd.date = date
+            fwd.saved_from_peer = TLRPC.TL_peerChannel().apply { channel_id = savedChannelId }
+            fwd.saved_from_msg_id = savedMsgId
+            fwd.saved_from_name = displayFrom
+            fwd.saved_date = date
+            // FLAG_5 (32) = from_name, FLAG_4 (16) = saved_from_peer + saved_from_msg_id,
+            // FLAG_9 (512) = saved_from_name, FLAG_10 (1024) = saved_date
+            fwd.flags = 32 or 16 or 512 or 1024
+            msg.fwd_from = fwd
+
+            val messageObject = MessageObject(targetAccount, msg, false, true)
+            map[dedupKey] = messageObject
+            return true
+        }
+    }
+
+    @JvmStatic
+    fun syncAggregatedReplies(targetAccount: Int, force: Boolean) {
+        val cfg = getConfig()
+        if (!cfg.enabled || !cfg.aggregateReplies) return
+        if (!UserConfig.getInstance(targetAccount).isClientActivated) return
+
+        val nowMs = System.currentTimeMillis()
+        for (altAccount in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            if (altAccount == targetAccount || !UserConfig.getInstance(altAccount).isClientActivated) continue
+            val pairKey = Pair(targetAccount, altAccount)
+            if (!force) {
+                val last = lastRepliesFetchMs[pairKey] ?: 0L
+                if (nowMs - last < REPLIES_FETCH_COOLDOWN_MS) continue
+            }
+            lastRepliesFetchMs[pairKey] = nowMs
+
+            val altMc = MessagesController.getInstance(altAccount)
+            val inputPeer = altMc.getInputPeer(UserObject.REPLY_BOT)
+            if (inputPeer == null || inputPeer is TLRPC.TL_inputPeerEmpty) continue
+
+            val req = TLRPC.TL_messages_getHistory()
+            req.peer = inputPeer
+            req.limit = REPLIES_FETCH_LIMIT
+            req.offset_id = 0
+            req.offset_date = 0
+            req.add_offset = 0
+            req.max_id = 0
+            req.min_id = 0
+            req.hash = 0
+
+            ConnectionsManager.getInstance(altAccount).sendRequest(req) { response, _ ->
+                if (response !is TLRPC.messages_Messages) return@sendRequest
+                AndroidUtilities.runOnUIThread {
+                    val latestCfg = getConfig()
+                    if (!latestCfg.enabled || !latestCfg.aggregateReplies) return@runOnUIThread
+                    if (!UserConfig.getInstance(targetAccount).isClientActivated) return@runOnUIThread
+
+                    altMc.putUsers(response.users, false)
+                    altMc.putChats(response.chats, false)
+
+                    val requestedFull = booleanArrayOf(false)
+                    var anyInjected = false
+                    val list = response.messages
+                    for (i in list.size - 1 downTo 0) {
+                        val raw = list[i]
+                        if (raw !is TLRPC.TL_message) continue
+                        val fwd = raw.fwd_from ?: continue
+                        val savedPeer = fwd.saved_from_peer ?: continue
+                        if (savedPeer !is TLRPC.TL_peerChannel || fwd.saved_from_msg_id <= 0) continue
+                        val resolvedChanId = resolveTargetDiscussionChannelId(
+                            targetAccount,
+                            altAccount,
+                            savedPeer.channel_id,
+                            requestedFull
+                        )
+                        if (resolvedChanId <= 0L) continue
+                        val senderName = extractSenderName(altAccount, fwd)
+                        if (injectAggregatedReply(
+                                targetAccount = targetAccount,
+                                altAccount = altAccount,
+                                savedChannelId = resolvedChanId,
+                                savedMsgId = fwd.saved_from_msg_id,
+                                date = raw.date,
+                                senderName = senderName,
+                                text = raw.message,
+                                entities = raw.entities
+                            )
+                        ) {
+                            anyInjected = true
+                        }
+                    }
+
+                    if (anyInjected) {
+                        NotificationCenter.getGlobalInstance().postNotificationName(
+                            NotificationCenter.pstrikezAggregatedRepliesUpdated
+                        )
+                    }
+                    if (requestedFull[0]) {
+                        AndroidUtilities.runOnUIThread({
+                            syncAggregatedReplies(targetAccount, force = true)
+                        }, 1500L)
+                    }
+                }
+            }
+        }
+    }
+
+    @JvmStatic
+    fun onRepliesMessagesReceived(altAccount: Int, messages: ArrayList<MessageObject>?) {
+        if (messages.isNullOrEmpty()) return
+        val cfg = getConfig()
+        if (!cfg.enabled || !cfg.aggregateReplies) return
+
+        var anyInjected = false
+        for (targetAccount in 0 until UserConfig.MAX_ACCOUNT_COUNT) {
+            if (targetAccount == altAccount || !UserConfig.getInstance(targetAccount).isClientActivated) continue
+            val requestedFull = booleanArrayOf(false)
+            for (msgObj in messages) {
+                if (isAggregatedReplyMessage(msgObj)) continue
+                val raw = msgObj.messageOwner ?: continue
+                val fwd = raw.fwd_from ?: continue
+                val savedPeer = fwd.saved_from_peer ?: continue
+                if (savedPeer !is TLRPC.TL_peerChannel || fwd.saved_from_msg_id <= 0) continue
+                val resolvedChanId = resolveTargetDiscussionChannelId(
+                    targetAccount,
+                    altAccount,
+                    savedPeer.channel_id,
+                    requestedFull
+                )
+                if (resolvedChanId <= 0L) continue
+                val senderName = extractSenderName(altAccount, fwd)
+                if (injectAggregatedReply(
+                        targetAccount = targetAccount,
+                        altAccount = altAccount,
+                        savedChannelId = resolvedChanId,
+                        savedMsgId = fwd.saved_from_msg_id,
+                        date = raw.date,
+                        senderName = senderName,
+                        text = raw.message,
+                        entities = raw.entities
+                    )
+                ) {
+                    anyInjected = true
+                }
+            }
+            if (requestedFull[0]) {
+                val accCopy = targetAccount
+                AndroidUtilities.runOnUIThread({
+                    syncAggregatedReplies(accCopy, force = true)
+                }, 1500L)
+            }
+        }
+        if (anyInjected) {
+            AndroidUtilities.runOnUIThread {
+                NotificationCenter.getGlobalInstance().postNotificationName(
+                    NotificationCenter.pstrikezAggregatedRepliesUpdated
+                )
+            }
+        }
     }
 }

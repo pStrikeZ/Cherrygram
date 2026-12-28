@@ -10,6 +10,7 @@ data class CommentRelayConfig(
     val enabled: Boolean = false,
     val rightAlignRelayed: Boolean = true,
     val showAltNameInBubble: Boolean = true,
+    val aggregateReplies: Boolean = false,
     val excludedUserIds: List<Long> = emptyList(),
     /** Key: "${viewerUid}_${chatId}", Value: target sender userId (can be viewerUid or another account's userId). */
     val chatAccount: Map<String, Long> = emptyMap(),
@@ -94,6 +95,7 @@ data class CommentRelayConfig(
                     enabled = obj.optBoolean("enabled", false),
                     rightAlignRelayed = obj.optBoolean("right_align_relayed", true),
                     showAltNameInBubble = obj.optBoolean("show_alt_name", true),
+                    aggregateReplies = obj.optBoolean("aggregate_replies", false),
                     excludedUserIds = excludedUsers,
                     chatAccount = chatAccMap,
                     excludeGroups = exclGroups
@@ -110,6 +112,7 @@ data class CommentRelayConfig(
                 obj.put("enabled", cfg.enabled)
                 obj.put("right_align_relayed", cfg.rightAlignRelayed)
                 obj.put("show_alt_name", cfg.showAltNameInBubble)
+                obj.put("aggregate_replies", cfg.aggregateReplies)
 
                 val euArr = JSONArray()
                 for (id in cfg.excludedUserIds) euArr.put(id)
